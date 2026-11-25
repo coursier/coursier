@@ -34,7 +34,7 @@ final class RawHttpServer(
 
   import RawHttpServer.Response
 
-  private val server   = new ServerSocket(0, 50, InetAddress.getByName("localhost"))
+  private val server   = new ServerSocket(0, 50, InetAddress.getByName(TestUtil.loopbackHost))
   private val closed   = new AtomicBoolean(false)
   private val errors0  = new ConcurrentLinkedQueue[Throwable]
   private val accepted = new AtomicInteger
@@ -46,7 +46,7 @@ final class RawHttpServer(
   /** The errors that came up while handling connections, like clients hanging up early. */
   def errors: Seq[Throwable] = errors0.asScala.toVector
 
-  def baseUrl: String = s"http://localhost:${server.getLocalPort}"
+  def baseUrl: String = s"http://${TestUtil.loopbackHost}:${server.getLocalPort}"
 
   private val acceptThread = {
     val t = new Thread("raw-http-server") {

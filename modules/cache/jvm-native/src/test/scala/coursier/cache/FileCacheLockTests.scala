@@ -47,14 +47,6 @@ object FileCacheLockTests extends TestSuite {
       pool = Sync.fixedThreadPool(8)
     )
 
-  private def daemonThread(name: String)(f: => Unit): Thread = {
-    val t = new Thread(name) {
-      override def run(): Unit = f
-    }
-    t.setDaemon(true)
-    t
-  }
-
   private def lockOrPartFiles(cacheDir: os.Path): Seq[os.SubPath] =
     if (os.exists(cacheDir))
       os.walk(cacheDir)
@@ -63,6 +55,14 @@ object FileCacheLockTests extends TestSuite {
         .map(_.relativeTo(cacheDir).asSubPath)
     else
       Nil
+
+  private def daemonThread(name: String)(f: => Unit): Thread = {
+    val t = new Thread(name) {
+      override def run(): Unit = f
+    }
+    t.setDaemon(true)
+    t
+  }
 
   /** Records whether the logger was told about a download it was only watching. */
   private final class WatchingLogger extends CacheLogger {
