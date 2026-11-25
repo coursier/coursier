@@ -35,6 +35,16 @@ import scala.language.implicitConversions
 /** The parts of [[TestUtil]] that need http4s, TLS or classpath resources - all JVM-only. */
 abstract class PlatformTestUtil {
 
+  /** The host [[RawHttpServer]] listens on (some tests match credentials against it) */
+  def loopbackHost: String = "localhost"
+
+  /** Whether this runs under Wine, whose Windows emulation differs from a real Windows */
+  def underWine: Boolean = false
+
+  /** See `TestUtil.fileUrl` */
+  protected def platformFileUrl(path: os.Path): String =
+    path.toNIO.toUri.toString
+
   lazy val dummyClientSslContext: SSLContext = {
 
     // see https://stackoverflow.com/a/42807185/3714539

@@ -3,7 +3,6 @@ package coursier.cache
 import java.io.File
 import java.math.BigInteger
 import java.nio.file.{Files, Path}
-import java.security.MessageDigest
 
 import java.util.concurrent.{Executors, ThreadFactory}
 import java.util.concurrent.atomic.AtomicInteger
@@ -33,7 +32,7 @@ object TestUtil extends PlatformTestUtil {
     * both `CachePath.localFile` and `URL#openConnection` handle.
     */
   def fileUrl(path: os.Path): String =
-    path.toNIO.toUri.toString
+    platformFileUrl(path)
 
   /** The `file:` URL of a directory, with the trailing slash coursier keys directory listings on.
     *
@@ -106,7 +105,7 @@ object TestUtil extends PlatformTestUtil {
   }
 
   private def checksum(b: Array[Byte], alg: String, len: Int): String = {
-    val md     = MessageDigest.getInstance(alg)
+    val md     = coursier.cache.digest.messageDigest(alg)
     val digest = md.digest(b)
     val res    = new BigInteger(1, digest).toString(16)
     if (res.length < len)

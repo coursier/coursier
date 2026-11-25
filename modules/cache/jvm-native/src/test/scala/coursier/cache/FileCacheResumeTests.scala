@@ -46,7 +46,13 @@ object FileCacheResumeTests extends TestSuite {
   private def partFile(cache: FileCache[Task], url: String): File =
     coursier.paths.CachePath.temporaryFile(cache.localFile(url))
 
-  val tests = Tests {
+  // Wine's WinHTTP aborts the whole process on a truncated chunked body
+  // (`assert(stream->buf.size)` in dlls/winhttp/request.c), so these only run on a real Windows
+  val tests =
+    if (underWine) Tests(test("skipped under Wine")(()))
+    else allTests
+
+  private def allTests = Tests {
 
     test("a truncated download leaves a .part file behind") {
 
@@ -62,14 +68,71 @@ object FileCacheResumeTests extends TestSuite {
 
           val res = run(cache, url)
 
+          val error = res match {
+            case Left(e: ArtifactError.DownloadError) => e.describe
+            case other => sys.error(s"Expected a download error, got $other")
+          }
+          // utest prints the values the assertion refers to: the error says what the client
+          // reported when the download was cut, which decides whether it gets retried
+          assert(error.nonEmpty && log.methods == List("GET"))
+
+          // the bytes that did make it are kept, for the next attempt to resume from
+          assert(layout(cache, url) == Seq((".foo.jar.part", truncateAt.toLong)))
+        }
+      }
+    }
+
+    test("a chunked download truncated at a bufferSize boundary still fails") {
+
+      val log = new RequestLog
+
+      RawHttpServer.withServer(log) { _ =>
+        RawHttpServer.truncatedChunked(body, truncateAt)
+      } { baseUrl =>
+        withTmpDir { dir =>
+
+          val cache = testCache(dir).copy(bufferSize = truncateAt)
+          val url   = s"$baseUrl/dir/foo.jar"
+
+          val res = run(cache, url)
+
           res match {
             case Left(_: ArtifactError.DownloadError) =>
             case other => sys.error(s"Expected a download error, got $other")
           }
-          assert(log.methods == List("GET"))
-
-          // the bytes that did make it are kept, for the next attempt to resume from
           assert(layout(cache, url) == Seq((".foo.jar.part", truncateAt.toLong)))
+        }
+      }
+    }
+
+    test("a download truncated mid-chunk leaves a .part file behind and resumes") {
+
+      val log                = new RequestLog
+      @volatile var truncate = true
+
+      RawHttpServer.withServer(log) { req =>
+        if (truncate) RawHttpServer.truncatedMidChunk(body, truncateAt)
+        else
+          RawHttpServer.rangeStart(req) match {
+            case Some(from) => RawHttpServer.partialContent(body, from)
+            case None       => RawHttpServer.ok(body)
+          }
+      } { baseUrl =>
+        withTmpDir { dir =>
+
+          val cache = testCache(dir)
+          val url   = s"$baseUrl/dir/foo.jar"
+
+          assert(run(cache, url).isLeft)
+          assert(layout(cache, url) == Seq((".foo.jar.part", truncateAt.toLong)))
+
+          truncate = false
+          log.reset()
+
+          val res = run(cache, url)
+          val f   = res.fold(e => throw new Exception(e.describe), identity)
+          assert(log.entries.head.range.contains(s"bytes=$truncateAt-"))
+          assert(java.util.Arrays.equals(os.read.bytes(os.Path(f)), body))
         }
       }
     }

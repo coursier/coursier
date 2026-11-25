@@ -495,12 +495,15 @@ import scala.util.control.NonFatal
 
           val lastModifiedOpt = Downloader.lastModified(conn)
 
-          val in = {
-            val baseStream =
-              if (Downloader.isGzipEncoded(conn)) new GZIPInputStream(conn.getInputStream)
-              else conn.getInputStream
-            new BufferedInputStream(baseStream, bufferSize)
-          }
+          // readFullyTo already reads in `bufferSize` chunks directly. Wrapping in a
+          // BufferedInputStream is redundant here - and on Scala Native, BufferedInputStream
+          // retries short reads in a loop without checking `available()`, dropping the bytes
+          // already copied into the buffer if the next read throws on a truncated response.
+          val in =
+            if (Downloader.isGzipEncoded(conn))
+              new GZIPInputStream(conn.getInputStream, bufferSize)
+            else
+              conn.getInputStream
 
           val tmp0    = tmp.toPath
           val lenFile = tmp0.getParent.resolve(tmp0.getFileName.toString + ".length")

@@ -1,9 +1,9 @@
 package coursier.cache.internal
 
-import java.io.{EOFException, File, FilterInputStream, InputStream}
+import java.io.{EOFException, File, FilterInputStream, InputStream, IOException}
 import java.math.BigInteger
-import java.nio.file.{Files, NoSuchFileException}
-import java.security.{MessageDigest, NoSuchAlgorithmException}
+import java.nio.file.Files
+import java.security.NoSuchAlgorithmException
 import java.util.zip.{GZIPInputStream, ZipException, ZipFile}
 
 import scala.jdk.CollectionConverters._
@@ -164,7 +164,7 @@ private[coursier] object ArchiveIntegrity {
 
   /** Hex-encoded digest of `file`, computed without persisting it anywhere */
   def computeDigest(file: File, algorithm: String): BigInteger = {
-    val md              = MessageDigest.getInstance(algorithm)
+    val md              = coursier.cache.digest.messageDigest(algorithm)
     var is: InputStream = null
     try {
       is = Files.newInputStream(file.toPath)
@@ -193,7 +193,7 @@ private[coursier] object ArchiveIntegrity {
     val persistedOpt =
       try Some(Files.readAllBytes(persisted))
       catch {
-        case _: NoSuchFileException => None
+        case e: IOException if PlatformFileUtil.isNoSuchFile(e, persisted) => None
       }
     persistedOpt match {
       case Some(bytes) => new BigInteger(1, bytes)
@@ -204,7 +204,7 @@ private[coursier] object ArchiveIntegrity {
   /** Hex-encoded `digest`, padded to the length of the digests of `algorithm` */
   private def hex(digest: BigInteger, algorithm: String): String = {
     val hex0 = digest.toString(16)
-    val len  = MessageDigest.getInstance(algorithm).getDigestLength * 2
+    val len  = coursier.cache.digest.messageDigest(algorithm).getDigestLength * 2
     "0" * (len - hex0.length) + hex0
   }
 
