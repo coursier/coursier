@@ -4,7 +4,7 @@ import java.io.{BufferedReader, InputStreamReader, OutputStream}
 import java.net.{InetAddress, ServerSocket, Socket}
 import java.nio.charset.StandardCharsets.US_ASCII
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import scala.jdk.CollectionConverters._
 import scala.util.control.NonFatal
@@ -17,10 +17,10 @@ import scala.util.control.NonFatal
   * accepted without complaint by `HttpURLConnection`, and never produces the partial download the
   * resume path needs.
   *
-  * Requests are handled one at a time, on a single thread, which is all these tests need. As some
-  * tests make the client drop a response midway, a connection failing must not stop that thread:
-  * the errors are kept in `errors` instead, and attached to the failure of a test, if any, by
-  * `withServer`.
+  * Each connection is served on its own thread, so tests can have several fetches in flight - which
+  * the locking tests need, and which a handler that blocks (to hold a download open) relies on. As
+  * some tests make the client drop a response midway, the errors of a connection are kept in
+  * `errors`, and attached to the failure of a test, if any, by `withServer`.
   */
 final class RawHttpServer(
   log: RequestLog,
@@ -38,16 +38,23 @@ final class RawHttpServer(
 
   def baseUrl: String = s"http://localhost:${server.getLocalPort}"
 
+  private val connectionCount = new AtomicInteger
+
   private val acceptThread = {
     val t = new Thread("raw-http-server") {
       override def run(): Unit =
         while (!closed.get())
           try {
             val socket = server.accept()
-            try handle(socket)
-            catch {
-              case NonFatal(e) => errors0.add(e)
+            val worker = new Thread(s"raw-http-server-${connectionCount.incrementAndGet()}") {
+              override def run(): Unit =
+                try handle(socket)
+                catch {
+                  case NonFatal(e) => errors0.add(e)
+                }
             }
+            worker.setDaemon(true)
+            worker.start()
           }
           catch {
             case _: Exception if closed.get() => // shutting down
@@ -135,11 +142,23 @@ object RawHttpServer {
   )
 
   def ok(body: Array[Byte]): Response =
+    ok(body, Nil)
+
+  def ok(body: Array[Byte], headers: Seq[(String, String)]): Response =
     Response(
       "HTTP/1.1 200 OK",
-      Seq("Content-Length" -> body.length.toString),
+      ("Content-Length" -> body.length.toString) +: headers,
       body
     )
+
+  def ok(body: String): Response =
+    ok(body.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+
+  def ok(body: String, headers: Seq[(String, String)]): Response =
+    ok(body.getBytes(java.nio.charset.StandardCharsets.UTF_8), headers)
+
+  def status(statusLine: String): Response =
+    Response(statusLine, Seq("Content-Length" -> "0"))
 
   /** Announces the full length, then hangs up early.
     *
