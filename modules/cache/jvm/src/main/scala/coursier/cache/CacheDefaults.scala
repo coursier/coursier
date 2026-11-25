@@ -7,11 +7,10 @@ import coursier.credentials.Credentials
 import coursier.paths.CachePath
 import coursier.util.Sync
 
-import scala.cli.config.Secret
 import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
 import scala.util.Try
 
-object CacheDefaults {
+object CacheDefaults extends PlatformCacheDefaults {
 
   lazy val location: File =
     CacheEnv.defaultCacheLocation(CacheEnv.cache.read()).toFile
@@ -26,11 +25,6 @@ object CacheDefaults {
 
   lazy val cacheServerAddress: Option[String] =
     CacheEnv.defaultServerAddress(CacheEnv.server.read())
-  lazy val cacheServerBasicAuth: Option[Secret[String]] =
-    CacheEnv.defaultServerBasicAuth(
-      CacheEnv.serverUser.read(),
-      CacheEnv.serverPassword.read()
-    )
 
   @deprecated(
     "Legacy cache location support was dropped, this method does nothing.",
