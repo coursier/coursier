@@ -49,7 +49,7 @@ object Deps {
   def nativeTerminal =
     mvn"io.github.alexarchambault.native-terminal:native-terminal:${Versions.nativeTerminal}"
   def noCrcZis       = mvn"io.github.alexarchambault.scala-cli.tmp:zip-input-stream:0.1.1"
-  def osLib          = mvn"com.lihaoyi::os-lib:0.11.10"
+  def osLib          = mvn"com.lihaoyi::os-lib::0.11.10"
   def plexusArchiver = mvn"org.codehaus.plexus:plexus-archiver:4.16.1"
   // plexus-archiver needs its loggers
   def plexusContainerDefault = mvn"org.codehaus.plexus:plexus-container-default:2.1.1"
@@ -59,6 +59,8 @@ object Deps {
   def proguard         = mvn"com.guardsquare:proguard-base:7.10.0"
   def pythonNativeLibs = mvn"ai.kien::python-native-libs:0.2.5"
   def scalaAsync       = mvn"org.scala-lang.modules::scala-async::1.0.1"
+  def scalaJavaLocales = mvn"io.github.cquiroz::scala-java-locales::1.5.4"
+  def scalaJavaTime    = mvn"io.github.cquiroz::scala-java-time::2.6.0"
   def scalaCliConfig(sv: String) =
     if (sv.startsWith("2.12"))
       mvn"org.virtuslab.scala-cli::config:1.1.3"

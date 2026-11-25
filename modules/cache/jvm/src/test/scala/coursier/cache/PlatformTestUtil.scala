@@ -38,6 +38,9 @@ abstract class PlatformTestUtil {
   /** The host [[RawHttpServer]] listens on (some tests match credentials against it) */
   def loopbackHost: String = "localhost"
 
+  /** Whether this runs under Wine, whose Windows emulation differs from a real Windows */
+  def underWine: Boolean = false
+
   lazy val dummyClientSslContext: SSLContext = {
 
     // see https://stackoverflow.com/a/42807185/3714539
