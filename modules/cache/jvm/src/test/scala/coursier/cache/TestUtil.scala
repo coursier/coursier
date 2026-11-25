@@ -3,7 +3,7 @@ package coursier.cache
 import java.io.File
 import java.math.BigInteger
 import java.nio.file.{Files, Path}
-import java.security.{KeyStore, MessageDigest}
+import java.security.KeyStore
 import java.security.cert.X509Certificate
 
 import cats.data.NonEmptyList
@@ -243,7 +243,7 @@ object TestUtil {
   }
 
   private def checksum(b: Array[Byte], alg: String, len: Int): String = {
-    val md     = MessageDigest.getInstance(alg)
+    val md     = coursier.cache.digest.messageDigest(alg)
     val digest = md.digest(b)
     val res    = new BigInteger(1, digest).toString(16)
     if (res.length < len)
