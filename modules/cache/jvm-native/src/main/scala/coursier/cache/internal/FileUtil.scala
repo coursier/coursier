@@ -82,7 +82,7 @@ object FileUtil {
     def apply(arr: Array[Byte], z: Int): Unit
   }
 
-  class UpdateDigest(md: java.security.MessageDigest) extends FileUtil.WithContent {
+  class UpdateDigest(md: coursier.cache.digest.MessageDigest) extends FileUtil.WithContent {
     def apply(arr: Array[Byte], z: Int): Unit = md.update(arr, 0, z)
   }
 

@@ -136,11 +136,12 @@ final class RawHttpServer(
     if (method != "HEAD") {
       val len = response.bodyBytesToSend.getOrElse(response.body.length)
       if (response.chunked) {
-        out.write(s"${len.toHexString}\r\n".getBytes(US_ASCII))
+        val announced = response.chunkAnnouncedSize.getOrElse(len)
+        out.write(s"${announced.toHexString}\r\n".getBytes(US_ASCII))
         out.write(response.body, 0, len)
-        if (response.bodyBytesToSend.isEmpty)
+        if (response.bodyBytesToSend.isEmpty && response.chunkAnnouncedSize.isEmpty)
           out.write("\r\n0\r\n\r\n".getBytes(US_ASCII))
-        // otherwise: no chunk terminator, the connection just goes away mid-chunk
+        // otherwise: no chunk terminator, the connection just goes away mid-stream
       }
       else
         out.write(response.body, 0, len)
@@ -169,6 +170,8 @@ object RawHttpServer {
     /** Fewer bytes than `body` holds: the response is cut short after that many. */
     bodyBytesToSend: Option[Int] = None,
     chunked: Boolean = false,
+    /** Chunk size to announce when different from `bodyBytesToSend` (for mid-chunk truncation). */
+    chunkAnnouncedSize: Option[Int] = None,
     /** How long to wait between sending the headers and sending the body. */
     bodyDelay: Option[FiniteDuration] = None
   )
@@ -204,7 +207,7 @@ object RawHttpServer {
       bodyBytesToSend = Some(sendBytes)
     )
 
-  /** Hangs up in the middle of a chunk, which the client reports as a premature EOF. */
+  /** Hangs up right after a chunk without sending the terminating `0` chunk. */
   def truncatedChunked(body: Array[Byte], sendBytes: Int): Response =
     Response(
       "HTTP/1.1 200 OK",
@@ -212,6 +215,17 @@ object RawHttpServer {
       body,
       bodyBytesToSend = Some(sendBytes),
       chunked = true
+    )
+
+  /** Announces the full body as a single chunk, then hangs up after `sendBytes`. */
+  def truncatedMidChunk(body: Array[Byte], sendBytes: Int): Response =
+    Response(
+      "HTTP/1.1 200 OK",
+      Seq("Transfer-Encoding" -> "chunked"),
+      body,
+      bodyBytesToSend = Some(sendBytes),
+      chunked = true,
+      chunkAnnouncedSize = Some(body.length)
     )
 
   def partialContent(body: Array[Byte], from: Int): Response =

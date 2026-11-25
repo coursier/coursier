@@ -7,11 +7,9 @@ import java.nio.file.{
   AccessDeniedException,
   FileAlreadyExistsException,
   Files,
-  NoSuchFileException,
   Path,
   StandardCopyOption
 }
-import java.security.MessageDigest
 import java.time.Clock
 import java.util.Locale
 import java.util.concurrent.ExecutorService
@@ -22,6 +20,7 @@ import coursier.cache.internal.{
   DownloadResult,
   FileCacheHelpers,
   FileUtil,
+  PlatformFileUtil,
   PlatformRemoteCache,
   Retry
 }
@@ -778,7 +777,7 @@ object FileCache extends FileCachePlatformCompanion {
             case _: AccessDeniedException if Properties.isWin =>
           }
         catch {
-          case _: NoSuchFileException =>
+          case e: IOException if PlatformFileUtil.isNoSuchFile(e, cacheFilePath) =>
             val bytes: Array[Byte] = computeDigest(sumType, localFile, retry)
 
             // Atomically write file by using a temp file in the same directory
@@ -815,7 +814,7 @@ object FileCache extends FileCachePlatformCompanion {
     localFile: File,
     retry: Retry
   ): Array[Byte] = {
-    val md = MessageDigest.getInstance(sumType)
+    val md = coursier.cache.digest.messageDigest(sumType)
 
     var is: InputStream = null
     try {
