@@ -1,6 +1,6 @@
 package coursier.parse
 
-import coursier.core.{Configuration, Dependency, Module}
+import coursier.core.{Configuration, Dependency, Module, VariantSelector}
 import coursier.util.ValidationNel
 import coursier.util.Traverse._
 import coursier.version.VersionConstraint
@@ -179,7 +179,14 @@ object DependencyParser {
     for {
       anyDep <- DepParser.parse(input, acceptInlineConfiguration = true)
       t      <- JavaOrScalaDependency.from0(anyDep)
-      (dep, userParams) = t
+      (dep0, userParams) = t
+      dep = dep0.withUnderlyingDependency { d =>
+        // no configuration or variant attributes in input
+        if (d.variantSelector.asConfiguration.exists(_.isEmpty))
+          d.copy(variantSelector = VariantSelector.ConfigurationBased(defaultConfiguration))
+        else
+          d
+      }
       map = userParams.map {
         case (k, v) =>
           (k, v.reverseIterator.flatMap(_.iterator).find(_ => true).getOrElse(""))

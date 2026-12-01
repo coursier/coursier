@@ -50,6 +50,29 @@ object DependencyParserTests extends TestSuite {
       }
     }
 
+    test("default configuration") {
+      def variantSelector(input: String) =
+        DependencyParser.dependencyParams(input, "2.13.18", Configuration.defaultRuntime)
+          .map(_._1.variantSelector)
+
+      test("used without config") {
+        val res = variantSelector("org.apache.avro:avro:1.7.4")
+        assert(res == Right(VariantSelector.ConfigurationBased(Configuration.defaultRuntime)))
+      }
+      test("inline config wins") {
+        val res = variantSelector("org.apache.avro:avro:1.7.4:runtime")
+        assert(res == Right(VariantSelector.ConfigurationBased(Configuration.runtime)))
+      }
+      test("variant attributes win") {
+        val res = variantSelector("org.apache.avro:avro:1.7.4,variant.org.gradle.usage=java-api")
+        val isAttributesBased = res match {
+          case Right(_: VariantSelector.AttributesBased) => true
+          case _                                         => false
+        }
+        assert(isAttributesBased)
+      }
+    }
+
     test("org:name:version:config") {
       DependencyParser.dependencyParams("org.apache.avro:avro:1.7.4:runtime", "2.11.11") match {
         case Left(err) => assert(false)
