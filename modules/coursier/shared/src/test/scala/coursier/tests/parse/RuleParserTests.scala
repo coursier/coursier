@@ -101,6 +101,23 @@ object RuleParserTests extends TestSuite {
           }
         }
 
+        test("digits") {
+          val s = "Strict(org.slf4j:slf4j-api, log4j:log4j, org.scala-lang:scala3-*, !org:*_2.13)"
+          val expectedRes = Right((
+            Strict(
+              Set(
+                ModuleMatcher(mod"org.slf4j:slf4j-api"),
+                ModuleMatcher(mod"log4j:log4j"),
+                ModuleMatcher(mod"org.scala-lang:scala3-*")
+              ),
+              Set(ModuleMatcher(mod"org:*_2.13"))
+            ),
+            RuleResolution.TryResolve
+          ))
+          val res = RuleParser.rule(s)
+          assert(res == expectedRes)
+        }
+
         test("excludes") {
           test {
             val s = "Strict(org:*, !org:name, !org:foo)"
