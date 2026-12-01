@@ -6,9 +6,6 @@ import coursier.util.Artifact
 import coursier.cache.ArtifactError
 import java.io.File
 import coursier.cache.util.Cpu
-import scala.util.Using
-import java.math.BigInteger
-import java.security.MessageDigest
 
 final case class VmFiles(
   qemu: QemuFiles,
@@ -55,7 +52,9 @@ object VmFiles {
         // First download every artifact with 'distinct', to work around "Attempts to download … twice" issues
         // (coursier logger not accepting concurrent downloads of the same URL)
         Task.gather.gather(artifacts0.map(baseArtifact).distinct.map(taskFor)).flatMap { _ =>
-          Task.gather.gather(artifacts0.map(taskFor))
+          QemuFiles.checkBiosDebPkg(artifacts, archiveCache).flatMap { _ =>
+            Task.gather.gather(artifacts0.map(taskFor))
+          }
         }
 
       downloadTask.flatMap { downloadResults =>
@@ -74,30 +73,11 @@ object VmFiles {
                   case Right(f) => os.Path(f)
                 }
                 (qemu0, None, virtioRom0, image0)
-              case Some((_, _, sha256)) =>
-                val Seq(qemu0, biosDepPkg, bios0, virtioRom0, image0) = downloadResults.collect {
+              case Some(_) =>
+                val Seq(qemu0, _, bios0, virtioRom0, image0) = downloadResults.collect {
                   case Right(f) => os.Path(f)
                 }
-                // FIXME Ideally, we should check the sha-256 before letting ArchiveCache unpack things on disk
-                val rawDigest = Using.resource(os.read.inputStream(biosDepPkg)) { is =>
-                  val md   = MessageDigest.getInstance("SHA-256")
-                  val buf  = Array.ofDim[Byte](64 * 1024)
-                  var read = 0
-                  while ({
-                    read = is.read(buf)
-                    read >= 0
-                  })
-                    md.update(buf, 0, read)
-                  md.digest()
-                }
-                val rawChecksum = new BigInteger(1, rawDigest).toString(16)
-                val checksum    = "0" * (64 - rawChecksum.length) + rawChecksum
-                if (checksum == sha256)
-                  (qemu0, Some(bios0), virtioRom0, image0)
-                else
-                  throw new Exception(
-                    s"Invalid SHA-256 checksum for $bios0 (got $checksum, expected $sha256)"
-                  )
+                (qemu0, Some(bios0), virtioRom0, image0)
             }
 
             QemuFiles.postProcessQemuBinary(qemu)
