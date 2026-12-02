@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
 import coursier.cache.FileCache
+import coursier.core.Configuration
 import coursier.parse.DependencyParser
 import coursier.util.Task
 import utest._
@@ -57,7 +58,11 @@ object ChannelsTests extends TestSuite {
   }
 
   private def fooDependency =
-    DependencyParser.javaOrScalaDependencyParams("org.foo:foo:1.2.3") match {
+    // app descriptors default to the same configuration (RawAppDescriptor.parseDependenices)
+    DependencyParser.javaOrScalaDependencyParams(
+      "org.foo:foo:1.2.3",
+      Configuration.defaultRuntime
+    ) match {
       case Left(err)       => sys.error(err)
       case Right((dep, _)) => dep
     }
