@@ -225,16 +225,17 @@ replace "$(replace "$fixture" "echo release" "echo release now")" $'  release:\n
   > "$tmp_repo/$workflow"
 
 check_changed() {
-  local job="$1" base="$2" expected="$3" actual output
-  if output="$(cd "$tmp_repo" && GITHUB_JOB="$job" workflow_changed "$base" 2>&1)"; then
+  local job="$1" base="$2" expected="$3" jobs="${4:-}" actual output
+  if output="$(cd "$tmp_repo" && GITHUB_JOB="$job" SELECTIVE_TESTS_JOBS="$jobs" \
+    workflow_changed "$base" 2>&1)"; then
     actual=changed
   else
     actual=same
   fi
   if [ "$actual" = "$expected" ]; then
-    pass "workflow_changed for job '$job': $actual"
+    pass "workflow_changed for job '$job' (jobs '$jobs'): $actual"
   else
-    fail "workflow_changed for job '$job': expected $expected, got $actual, output: $output"
+    fail "workflow_changed for job '$job' (jobs '$jobs'): expected $expected, got $actual, output: $output"
   fi
 }
 check_changed tests "$base_commit" same
@@ -244,6 +245,11 @@ check_changed missing "$base_commit" same
 # the whole file is compared without GITHUB_JOB
 check_changed "" "$base_commit" changed
 check_changed tests "$no_workflow_commit" changed
+# SELECTIVE_TESTS_JOBS takes precedence over GITHUB_JOB
+check_changed release "$base_commit" same "tests"
+check_changed tests "$base_commit" changed "tests release"
+check_changed tests "$base_commit" changed $'missing\n  release'
+check_changed tests "$base_commit" same "missing  tests"
 
 echo "# Layout of ci.yml"
 # The keys workflow_part sees, and those a YAML parser sees, must be the same: other lines at
