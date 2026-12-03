@@ -211,7 +211,8 @@ $ pkg install coursier
 
 The [`cs.sh` script](https://github.com/coursier/coursier/blob/main/cs.sh) downloads the native launcher
 of a fixed coursier version (Linux and macOS on x86-64 and ARM64, Windows on x86-64 from Git Bash and the
-like), keeps it in the [coursier cache](cache.md), and runs it with the arguments it is passed.
+like), keeps it in the [coursier cache](cache.md) (extracted in the archive cache, `arc`, alongside it),
+and runs it with the arguments it is passed.
 It only relies on `bash`, `curl`, and `gunzip`, which makes it convenient on CI or in scripts:
 
 ```bash
@@ -219,6 +220,13 @@ $ curl -fLo cs.sh https://github.com/coursier/coursier/raw/main/cs.sh
 $ chmod +x cs.sh
 $ ./cs.sh launch scalafmt -- --version
 ```
+
+Like coursier, it honors the `COURSIER_CACHE` and `COURSIER_ARCHIVE_CACHE` environment variables.
+If `COURSIER_CACHE_SERVER` is set, it asks that coursier cache server to download the launcher,
+authenticating with `COURSIER_CACHE_SERVER_USER` and `COURSIER_CACHE_SERVER_PASSWORD` if they're set,
+rather than downloading it itself. The server needs to share its cache with `cs.sh`, at the
+location the latter expects it (`COURSIER_CACHE`, or the default cache location), which `cs.sh`
+only reads.
 
 A copy of this script is kept in the [coursier/ci-scripts](https://github.com/coursier/ci-scripts) repository.
 

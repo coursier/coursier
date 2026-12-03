@@ -27,18 +27,23 @@ if [ "$(expr substr $(uname -s) 1 5 2>/dev/null)" == "MINGW" ]; then
   IS_WINDOWS=true
 fi
 
+# Base cache directory of coursier, holding the cache itself (v1) and the archive cache (arc)
 if [ "$(expr substr $(uname -s) 1 5 2>/dev/null)" == "Linux" ]; then
   arch="$(uname -m)"
   if [ "$arch" == "aarch64" ] || [ "$arch" == "x86_64" ]; then
     CS_URL="https://github.com/$GH_ORG/$GH_NAME/releases/download/$TAG/cs-$arch-pc-linux.gz"
-    CACHE_BASE="$HOME/.cache/coursier/v1"
+    # Like coursier, only use XDG_CACHE_HOME if it's an absolute path, as the XDG spec says
+    case "${XDG_CACHE_HOME:-}" in
+      /*) COURSIER_CACHE_HOME="$XDG_CACHE_HOME/coursier" ;;
+      *) COURSIER_CACHE_HOME="$HOME/.cache/coursier" ;;
+    esac
   else
     echo "No native coursier launcher available for architecture $arch on Linux" 1>&2
     exit 1
   fi
 elif [ "$(uname)" == "Darwin" ]; then
   arch="$(uname -m)"
-  CACHE_BASE="$HOME/Library/Caches/Coursier/v1"
+  COURSIER_CACHE_HOME="$HOME/Library/Caches/Coursier"
   if [ "$arch" == "x86_64" ]; then
     CS_URL="https://github.com/$GH_ORG/$GH_NAME/releases/download/$TAG/cs-x86_64-apple-darwin.gz"
   elif [[ "$arch" == "arm64" ]]; then
@@ -49,27 +54,91 @@ elif [ "$(uname)" == "Darwin" ]; then
   fi
 elif [ "$IS_WINDOWS" == true ]; then
   CS_URL="https://github.com/$GH_ORG/$GH_NAME/releases/download/$TAG/cs-x86_64-pc-win32.zip"
-  CACHE_BASE="$LOCALAPPDATA/Coursier/cache/v1"
+  COURSIER_CACHE_HOME="$LOCALAPPDATA/Coursier/cache"
 else
    echo "This standalone cs launcher supports only Linux and macOS." 1>&2
    exit 1
 fi
 
-CACHE_DEST="$CACHE_BASE/$(echo "$CS_URL" | sed 's@://@/@')"
+# Like coursier, honor COURSIER_CACHE and COURSIER_ARCHIVE_CACHE. When a cache server is used,
+# CACHE_BASE needs to be the directory the server downloads things to.
+CACHE_BASE="${COURSIER_CACHE:-$COURSIER_CACHE_HOME/v1}"
+ARCHIVE_CACHE_BASE="${COURSIER_ARCHIVE_CACHE:-$COURSIER_CACHE_HOME/arc}"
 
+URL_PATH="$(echo "$CS_URL" | sed 's@://@/@')"
+CACHE_DEST="$CACHE_BASE/$URL_PATH"
+
+# The launcher is extracted in the archive cache, at the same place as coursier's own
+# ArchiveCache would extract it, rather than alongside the archive: the cache only holds
+# downloaded files, and might not even be writable (when a cache server writes in it).
+EXTRACT_DEST="$ARCHIVE_CACHE_BASE/$URL_PATH"
 if [ "$IS_WINDOWS" == true ]; then
-  CS_BIN_PATH="${CACHE_DEST%.zip}.exe"
+  CS_BIN_PATH="$EXTRACT_DEST/$(basename "${CS_URL%.zip}").exe"
 else
-  CS_BIN_PATH=${CACHE_DEST%.gz}
+  CS_BIN_PATH="$EXTRACT_DEST/$(basename "${CS_URL%.gz}")"
 fi
 
-if [ ! -f "$CACHE_DEST" ]; then
+# Gets the cs launcher archive via the coursier cache server COURSIER_CACHE_SERVER points at,
+# like coursier itself does when it's set. The server downloads it in its own cache, that we
+# share with it, and tells us where it put it there.
+get_via_cache_server() {
+  local server="${COURSIER_CACHE_SERVER%/}"
+  local auth=""
+  # Credentials in the server URL take precedence, and curl handles them itself
+  if ! echo "$server" | grep -qE '^[A-Za-z][A-Za-z0-9+.-]*://[^/@]*@'; then
+    if [ -n "${COURSIER_CACHE_SERVER_USER:-}" ] && [ -n "${COURSIER_CACHE_SERVER_PASSWORD:-}" ]; then
+      auth="$COURSIER_CACHE_SERVER_USER:$COURSIER_CACHE_SERVER_PASSWORD"
+    else
+      auth="${COURSIER_CACHE_SERVER_USER:-}${COURSIER_CACHE_SERVER_PASSWORD:-}"
+    fi
+  fi
+  local request="{\"artifact\":{\"url\":\"$CS_URL\"},\"archiveIntegrityCheck\":true}"
+  local output
+  echo "Downloading $CS_URL via the coursier cache server" 1>&2
+  # The Authorization header is passed via stdin (-H @-), to keep the credentials out of the
+  # command line. Unlike direct downloads, HTTP errors aren't all retried (an authentication or
+  # forbidden URL error won't go away), only those curl deems transient.
+  output="$(
+    if [ -n "$auth" ]; then
+      printf 'Authorization: Basic %s\n' "$(printf '%s' "$auth" | base64 | tr -d '\r\n')"
+    fi | curl -sS --retry 5 --retry-delay 2 --retry-connrefused \
+      -H @- -H 'Content-Type: application/json' --data "$request" \
+      -w '\n%{http_code}' "$server/get"
+  )" || {
+    echo "Error: could not reach the coursier cache server to download $CS_URL" 1>&2
+    exit 1
+  }
+  local status="${output##*$'\n'}"
+  local body="${output%$'\n'*}"
+  if [ "$status" != "200" ]; then
+    echo "Error: the coursier cache server returned HTTP $status for $CS_URL: $body" 1>&2
+    exit 1
+  fi
+  # Response like {"path":"https/github.com/…"}, or {"error":{"type":"…","message":"…",…}}
+  local path
+  path="$(echo "$body" | sed -n 's/^.*"path":"\([^"]*\)".*$/\1/p')"
+  if [ -z "$path" ]; then
+    local message
+    message="$(echo "$body" | sed -nE 's/^\{"error":\{"type":"([^"]*)","message":"(([^"\\]|\\.)*)".*$/\1: \2/p')"
+    echo "Error: the coursier cache server could not download $CS_URL: ${message:-$body}" 1>&2
+    exit 1
+  fi
+  CACHE_DEST="$CACHE_BASE/$path"
+  if [ ! -f "$CACHE_DEST" ]; then
+    echo "Error: the coursier cache server downloaded $CS_URL to $path in its cache, but" \
+      "$CACHE_DEST doesn't exist (COURSIER_CACHE should point at the cache directory of the" \
+      "server)" 1>&2
+    exit 1
+  fi
+}
+
+download() {
   mkdir -p "$(dirname "$CACHE_DEST")"
   TMP_DEST="$CACHE_DEST.tmp-setup"
   echo "Downloading $CS_URL" 1>&2
   curl --retry 5 --retry-delay 2 --retry-all-errors -fLo "$TMP_DEST" "$CS_URL"
   mv "$TMP_DEST" "$CACHE_DEST"
-fi
+}
 
 extract_launcher() {
   if [ "$IS_WINDOWS" == true ]; then
@@ -87,27 +156,40 @@ extract_launcher() {
 }
 
 if [ ! -f "$CS_BIN_PATH" ]; then
+  if [ -n "${COURSIER_CACHE_SERVER:-}" ]; then
+    get_via_cache_server
+  elif [ ! -f "$CACHE_DEST" ]; then
+    download
+  fi
+
   # Extract in a temporary directory, so that CS_BIN_PATH never points at a partially extracted
   # launcher, and check that the launcher is actually there afterwards, rather than trusting
   # the exit code of the extraction command only
-  EXTRACT_DIR="$CACHE_DEST.tmp-extract"
+  mkdir -p "$(dirname "$EXTRACT_DEST")"
+  EXTRACT_DIR="$(mktemp -d "$EXTRACT_DEST.tmp-extract-XXXXXX")"
   EXTRACTED_BIN="$EXTRACT_DIR/$(basename "$CS_BIN_PATH")"
-  rm -rf "$EXTRACT_DIR"
-  mkdir -p "$EXTRACT_DIR"
   if ! extract_launcher || [ ! -s "$EXTRACTED_BIN" ]; then
-    # The archive might be corrupted, remove it so that the next run downloads it again
-    rm -rf "$EXTRACT_DIR" "$CACHE_DEST"
-    echo "Error: could not extract the cs launcher from $CS_URL" 1>&2
+    rm -rf "$EXTRACT_DIR"
+    if [ -n "${COURSIER_CACHE_SERVER:-}" ]; then
+      # The server checked the archive integrity, and the archive is its own to remove anyway
+      echo "Error: could not extract the cs launcher from $CACHE_DEST" 1>&2
+    else
+      # The archive might be corrupted, remove it so that the next run downloads it again
+      rm -f "$CACHE_DEST"
+      echo "Error: could not extract the cs launcher from $CS_URL" 1>&2
+    fi
     exit 1
   fi
-  mv "$EXTRACTED_BIN" "$CS_BIN_PATH"
-  rm -rf "$EXTRACT_DIR"
-fi
-
-if [ "$IS_WINDOWS" != true ]; then
-  if [ ! -x "$CS_BIN_PATH" ]; then
-    chmod +x "$CS_BIN_PATH"
+  if [ "$IS_WINDOWS" != true ]; then
+    chmod +x "$EXTRACTED_BIN"
   fi
+  # Moving a file is atomic, and concurrent runs move the same launcher here
+  mkdir -p "$EXTRACT_DEST"
+  mv -f "$EXTRACTED_BIN" "$CS_BIN_PATH"
+  rm -rf "$EXTRACT_DIR"
+  # Like coursier's ArchiveCache, give the extraction directory the last modified time of the
+  # archive, so that ArchiveCache deems this extraction up-to-date
+  touch -r "$CACHE_DEST" "$EXTRACT_DEST" || true
 fi
 
 exec "$CS_BIN_PATH" "$@"
