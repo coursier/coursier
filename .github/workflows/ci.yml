@@ -20,6 +20,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+# Caches (coursier/cache-action): the repository only gets 10 GB of them, and a single job
+# caches 0.5 to 2.7 GB. So there is one cache per runner OS and architecture rather than per
+# job, written by a single job on main, and only read by the other jobs and the other runs
+# (pull requests can read the caches of main, but would evict them if they wrote theirs):
+# - Linux-X64: written by compile-publish-all
+# - macOS-X64, macOS-ARM64, Windows-X64: written by generate-native-launchers (it fetches
+#   GraalVM on top of what the tests fetch)
+# - Linux-ARM64 and Windows-ARM64 have none, there's no room left for them
+
 jobs:
   compile-publish-all:
     runs-on: ubuntu-latest
@@ -37,7 +46,11 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        # writes the Linux-X64 cache, see the top of this file
+        cacheMode: ${{ github.ref == 'refs/heads/main' && 'write' || 'read' }}
     - run: |
         ./mill -i -j1 __.js.__.compile
         ./mill -i __.compile
@@ -66,7 +79,10 @@ jobs:
         fetch-depth: 0
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - name: Get Scala versions from the build
       id: versions
       run: |
@@ -109,7 +125,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - run: sudo apt-get install -y nailgun
       if: runner.os == 'Linux'
     # The tests of the cross-built modules run in the jobs of their Scala version, the other JVM
@@ -202,7 +221,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - run: sudo apt-get install -y nailgun
     # On pull requests, only run if affected by the changes, see the script
     - name: Snapshot test inputs at the base commit
@@ -235,7 +257,10 @@ jobs:
         node-version: '18'
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - run: npm install --ignore-scripts
     # On pull requests, only the tests affected by the changes run, see the script
     - name: Snapshot test inputs at the base commit
@@ -263,7 +288,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     # `interface` is built with Scala 2.13 only, its tests run in the Scala 2.13 job
     - name: Select tests
       run: |
@@ -299,7 +327,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     # On pull requests, only the checks affected by the changes run, see the script
     - name: Snapshot MiMa inputs at the base commit
       run: .github/scripts/selective-tests.sh prepare "__.mimaReportBinaryIssues"
@@ -324,7 +355,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     # On pull requests, the website is only built if the changes affect it
     - name: Snapshot the inputs of the website at the base commit
       run: .github/scripts/selective-tests.sh prepare "$DOCUSAURUS_TASKS"
@@ -376,7 +410,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3.1.1
     - run: cs launch scalafmt -- --check
 
@@ -391,7 +428,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     # On pull requests, only the modules affected by the changes are checked, see the script
     - name: Snapshot Scalafix inputs at the base commit
       run: .github/scripts/selective-tests.sh prepare "__.fix"
@@ -424,7 +464,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     # On pull requests, cs.sh is only tested if the changes affect it
     - name: Check whether the changes affect cs.sh
       id: selective
@@ -501,7 +544,11 @@ jobs:
           submodules: true
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
+          job: ${{ runner.os }}-${{ runner.arch }}
+          ignoreMatrix: true
           disableFallback: true
+          # writes the macOS and Windows caches, see the top of this file
+          cacheMode: ${{ github.ref == 'refs/heads/main' && runner.os != 'Linux' && 'write' || 'read' }}
       - run: sudo apt-get install -y nailgun
         if: runner.os == 'Linux'
       # On pull requests, the launcher is only built, tested and uploaded if the changes affect it
@@ -553,7 +600,10 @@ jobs:
           submodules: true
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
+          job: ${{ runner.os }}-${{ runner.arch }}
+          ignoreMatrix: true
           disableFallback: true
+          cacheMode: read
       - run: sudo apt-get install -y nailgun
       # On pull requests, the launcher is only built, tested and uploaded if the changes affect it
       - name: Check whether the changes affect the launcher
@@ -609,7 +659,10 @@ jobs:
           submodules: true
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
+          job: ${{ runner.os }}-${{ runner.arch }}
+          ignoreMatrix: true
           disableFallback: true
+          cacheMode: read
       - run: sudo apt-get install -y nailgun
         if: runner.os == 'Linux'
       # On pull requests, the launcher is only built, tested and uploaded if the changes affect it
@@ -662,7 +715,10 @@ jobs:
           submodules: true
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
+          job: ${{ runner.os }}-${{ runner.arch }}
+          ignoreMatrix: true
           disableFallback: true
+          cacheMode: read
       - run: sudo apt-get install -y nailgun
         if: runner.os == 'Linux'
       # On pull requests, the launcher is only built, tested and uploaded if the changes affect it
@@ -716,7 +772,10 @@ jobs:
           submodules: true
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
+          job: ${{ runner.os }}-${{ runner.arch }}
+          ignoreMatrix: true
           disableFallback: true
+          cacheMode: read
       - run: sudo apt-get install -y nailgun
         if: runner.os == 'Linux'
       # On pull requests, the launcher is only built, tested and uploaded if the changes affect it
@@ -756,7 +815,7 @@ jobs:
         with:
           fetch-depth: 0
           submodules: true
-      - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
+      # no cache, see the top of this file
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
@@ -808,7 +867,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - name: Wait for sync to Central
       run: ./mill -i waitForSync
     - name: Copy artifacts
@@ -838,7 +900,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - name: Wait for sync to Central
       run: ./mill -i waitForSync
     - name: Copy artifacts
@@ -868,7 +933,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - name: Wait for sync to Central
       run: ./mill -i waitForSync
     - name: Copy artifacts
@@ -905,7 +973,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: launchers-linux
@@ -1003,7 +1074,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - name: Open a PR bumping CS_VERSION in cs.sh
       run: ./mill -i updateCsShVersion
       env:
@@ -1024,7 +1098,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - name: Open a PR bumping csDocker in mill-build/src/coursierbuild/Versions.scala
       run: ./mill -i updateCsDockerVersion
       env:
@@ -1113,7 +1190,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         pattern: launchers-*
@@ -1142,7 +1222,10 @@ jobs:
         submodules: true
     - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
         disableFallback: true
+        cacheMode: read
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: launchers-linux
@@ -1206,7 +1289,10 @@ jobs:
           submodules: true
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
+          job: ${{ runner.os }}-${{ runner.arch }}
+          ignoreMatrix: true
           disableFallback: true
+          cacheMode: read
       - run: ./mill -i updateBrewFormula
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
@@ -1227,7 +1313,10 @@ jobs:
           node-version: '24'
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
+          job: ${{ runner.os }}-${{ runner.arch }}
+          ignoreMatrix: true
           disableFallback: true
+          cacheMode: read
       # GH_TOKEN only for the step pushing the website, not for the ones building it
       - run: npm install --ignore-scripts
       - run: ./mill -i buildWebsite
@@ -1254,7 +1343,10 @@ jobs:
           node-version: '24'
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
+          job: ${{ runner.os }}-${{ runner.arch }}
+          ignoreMatrix: true
           disableFallback: true
+          cacheMode: read
       # GH_TOKEN only for the step pushing the website, not for the ones building it
       - run: npm install --ignore-scripts
       - run: ./mill -i buildWebsite
