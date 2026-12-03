@@ -3,7 +3,11 @@ package coursier.cache
 import java.io.{BufferedReader, InputStreamReader, OutputStream}
 import java.net.{InetAddress, ServerSocket, Socket}
 import java.nio.charset.StandardCharsets.US_ASCII
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+
+import scala.jdk.CollectionConverters._
+import scala.util.control.NonFatal
 
 /** A minimal HTTP server for the tests http4s cannot serve.
   *
@@ -13,7 +17,10 @@ import java.util.concurrent.atomic.AtomicBoolean
   * accepted without complaint by `HttpURLConnection`, and never produces the partial download the
   * resume path needs.
   *
-  * Requests are handled one at a time, on a single thread, which is all these tests need.
+  * Requests are handled one at a time, on a single thread, which is all these tests need. As some
+  * tests make the client drop a response midway, a connection failing must not stop that thread:
+  * the errors are kept in `errors` instead, and attached to the failure of a test, if any, by
+  * `withServer`.
   */
 final class RawHttpServer(
   log: RequestLog,
@@ -22,8 +29,12 @@ final class RawHttpServer(
 
   import RawHttpServer.Response
 
-  private val server = new ServerSocket(0, 50, InetAddress.getByName("localhost"))
-  private val closed = new AtomicBoolean(false)
+  private val server  = new ServerSocket(0, 50, InetAddress.getByName("localhost"))
+  private val closed  = new AtomicBoolean(false)
+  private val errors0 = new ConcurrentLinkedQueue[Throwable]
+
+  /** The errors that came up while handling connections, like clients hanging up early. */
+  def errors: Seq[Throwable] = errors0.asScala.toVector
 
   def baseUrl: String = s"http://localhost:${server.getLocalPort}"
 
@@ -31,7 +42,13 @@ final class RawHttpServer(
     val t = new Thread("raw-http-server") {
       override def run(): Unit =
         while (!closed.get())
-          try handle(server.accept())
+          try {
+            val socket = server.accept()
+            try handle(socket)
+            catch {
+              case NonFatal(e) => errors0.add(e)
+            }
+          }
           catch {
             case _: Exception if closed.get() => // shutting down
           }
@@ -63,7 +80,13 @@ final class RawHttpServer(
         log.record(method, path, headers)
 
         write(socket.getOutputStream, method, handler(entry))
-        socket.shutdownOutput()
+        // Ends the response with a FIN rather than a reset, which closing the socket alone can send
+        // if some input is left unread. On Windows, this throws if the client already hung up,
+        // which is fine: there is no one left to send anything to.
+        try socket.shutdownOutput()
+        catch {
+          case NonFatal(e) => errors0.add(e)
+        }
       }
     }
     finally socket.close()
@@ -170,6 +193,12 @@ object RawHttpServer {
   ): T = {
     val server = new RawHttpServer(log, handler)
     try f(server.baseUrl)
+    catch {
+      case NonFatal(e) =>
+        for (err <- server.errors)
+          e.addSuppressed(err)
+        throw e
+    }
     finally server.close()
   }
 }
