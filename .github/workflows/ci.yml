@@ -130,11 +130,16 @@ jobs:
     # The tests of the cross-built modules run in the jobs of their Scala version, the other JVM
     # tests and the Docker ones (which don't depend on the job's Scala version) in the Scala 2.13
     # jobs only, see JvmCiTests in mill-build. The proxy tests start containers (Nexus, proxies)
-    # via a Docker daemon, that only the Linux x86-64 runners have.
+    # via a Docker daemon, that only the Linux x86-64 runners have. On macOS, cs.sh is tested
+    # here rather than in test-cs-sh, so as not to take one more macOS runner for it.
     - name: Select tests
       run: |
         jvm_tests="__[$SCALA_VERSION].__:CrossJvmCiTests"
         docker_tests=""
+        cs_sh_tests=""
+        if [ "$RUNNER_OS" = "macOS" ]; then
+          cs_sh_tests="csShTests"
+        fi
         if [ "$SCALA_VERSION" = "$SCALA213" ]; then
           jvm_tests="$jvm_tests,__:JvmCiTests"
           docker_tests="docker[_].test.testForked"
@@ -147,6 +152,7 @@ jobs:
         esac
         echo "JVM_TESTS=$jvm_tests.testForked" >> "$GITHUB_ENV"
         echo "DOCKER_TESTS=$docker_tests" >> "$GITHUB_ENV"
+        echo "CS_SH_TESTS=$cs_sh_tests" >> "$GITHUB_ENV"
       shell: bash
       env:
         OS: ${{ matrix.OS }}
@@ -154,7 +160,7 @@ jobs:
         SCALA213: ${{ needs.scala-versions.outputs.scala213 }}
     # On pull requests, only the tests affected by the changes run, see the script
     - name: Snapshot test inputs at the base commit
-      run: .github/scripts/selective-tests.sh prepare "$DOCKER_TESTS" "$JVM_TESTS"
+      run: .github/scripts/selective-tests.sh prepare "$DOCKER_TESTS" "$JVM_TESTS" "$CS_SH_TESTS"
       shell: bash
       env:
         SCALA_VERSION: ${{ matrix.SCALA_VERSION }}
@@ -200,6 +206,20 @@ jobs:
       env:
         SCALA_VERSION: ${{ matrix.SCALA_VERSION }}
         # COURSIER_JNI: force
+    - name: Check whether the changes affect cs.sh
+      id: cs-sh
+      if: env.CS_SH_TESTS != '' && !cancelled()
+      run: .github/scripts/selective-tests.sh affected "$CS_SH_TESTS"
+      shell: bash
+      env:
+        SCALA_VERSION: ${{ matrix.SCALA_VERSION }}
+        # COURSIER_JNI: force
+    - name: Test cs.sh
+      if: env.CS_SH_TESTS != '' && !cancelled() && steps.cs-sh.outputs.affected != 'false'
+      run: ./mill -i csShTests
+    - name: Test cs.sh with CS_VERSION=nightly
+      if: env.CS_SH_TESTS != '' && !cancelled() && steps.cs-sh.outputs.affected != 'false'
+      run: ./mill -i csShTests --version nightly
 
   # Runs the CLI tests against the coursier and coursier.jar launchers, built like the released
   # ones: from the published coursier-cli artifact and its POM (via a local repository here),
@@ -442,12 +462,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        OS: ["ubuntu-latest"]
-        include:
-          - OS: "ubuntu-24.04-arm"
-          - OS: "macos-15-intel"
-          - OS: "macos-15"
-          - OS: "windows-latest"
+        # macOS: in the test job instead
+        OS: ["ubuntu-latest", "ubuntu-24.04-arm", "windows-latest"]
     steps:
     - name: Don't convert LF to CRLF during checkout
       if: runner.os == 'Windows'
