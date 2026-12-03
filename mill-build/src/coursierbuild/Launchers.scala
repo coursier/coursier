@@ -183,6 +183,13 @@ object Launchers {
       def nativeImagePersist      = System.getenv("CI") != null
       def nativeImageGraalVmJvmId = Versions.graalVmJvmId
 
+      // Set on the CI for pull requests on macOS, whose runners are the slowest at building
+      // images: '-Ob' (quick build mode) much reduces the build time, at the cost of a slower
+      // launcher. Never set when building the launchers we ship.
+      def nativeImageQuickBuild = Task.Input {
+        Task.env.get("COURSIER_NATIVE_IMAGE_QUICK_BUILD").contains("true")
+      }
+
       def nativeImageName = "cs"
 
       def nativeImageOptions = Task {
@@ -221,10 +228,14 @@ object Launchers {
               experimental("-H:PageSize=65536")
           else
             Nil
+        val quickBuildOpts =
+          if (nativeImageQuickBuild()) Seq("-Ob")
+          else Nil
         super.nativeImageOptions() ++
           extraOpts ++
           charsetOpts ++
-          zstdOpt
+          zstdOpt ++
+          quickBuildOpts
       }
     }
 

@@ -543,6 +543,9 @@ jobs:
         # releases. The launchers it builds are only uploaded from there.
         exclude:
           - OS: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'none' }}
+    env:
+      # quick build mode on pull requests on macOS, see CliNativeImage in mill-build
+      COURSIER_NATIVE_IMAGE_QUICK_BUILD: ${{ github.event_name == 'pull_request' && startsWith(matrix.OS, 'macos') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
