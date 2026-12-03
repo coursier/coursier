@@ -389,10 +389,31 @@ jobs:
       if: steps.docusaurus.outputs.affected != 'false'
       with:
         node-version: '24'
+    # Pull requests only build the website if affected
     - run: ./mill -i doc.generate --npm-install --yarn-run-build
-      if: steps.docusaurus.outputs.affected != 'false'
+      if: github.event_name != 'push' && steps.docusaurus.outputs.affected != 'false'
       # env:
       #   COURSIER_JNI: force
+    # Pushes build the whole website. The jobs pushing it (update-website-latest, update-website)
+    # push this build rather than building it again. They get the versioned docs too, which
+    # publishWebsite pushes along with a release.
+    - run: npm install --ignore-scripts
+      if: github.event_name == 'push'
+    - run: ./mill -i buildWebsite
+      if: github.event_name == 'push'
+      # env:
+      #   COURSIER_JNI: force
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: github.event_name == 'push'
+      with:
+        name: website
+        path: |
+          doc/website/build/
+          doc/website/versioned_docs/
+          doc/website/versioned_sidebars/
+          doc/website/versions.json
+        if-no-files-found: error
+        retention-days: 2
 
   test-selective-tests-script:
     # The logic deciding which parts of this file matter to a job, in selective-tests.sh, is plain
@@ -1320,8 +1341,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
+  # Pushes the website built by website-check, which runs with no secrets
   update-website-latest:
     name: Update website (snapshot)
+    needs: website-check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # for GH_TOKEN
@@ -1331,25 +1354,25 @@ jobs:
         with:
           fetch-depth: 0
           submodules: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
           disableFallback: true
           cacheMode: read
-      # GH_TOKEN only for the step pushing the website, not for the ones building it
-      - run: npm install --ignore-scripts
-      - run: ./mill -i buildWebsite
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: website
+          path: doc/website/
       - run: ./mill -i publishWebsite
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
+  # Pushes the website built by website-check, which runs with no secrets
   update-website:
     name: Update website
     needs:
+      - website-check
       - update-brew-formula
       - upload-launchers-special-repo
     if: startsWith(github.ref, 'refs/tags/v')
@@ -1361,18 +1384,16 @@ jobs:
         with:
           fetch-depth: 0
           submodules: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
           disableFallback: true
           cacheMode: read
-      # GH_TOKEN only for the step pushing the website, not for the ones building it
-      - run: npm install --ignore-scripts
-      - run: ./mill -i buildWebsite
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: website
+          path: doc/website/
       - run: ./mill -i publishWebsite
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
