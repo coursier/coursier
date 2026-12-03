@@ -6,6 +6,8 @@ import utest._
 
 import java.io.File
 
+import scala.concurrent.duration.DurationInt
+
 /** Behavioural baseline for partial downloads and resuming.
   *
   * Nothing here was covered before: neither `ConnectionBuilder.connectionMaybePartial()` nor the
@@ -23,7 +25,10 @@ object FileCacheResumeTests extends TestSuite {
   private def testCache(dir: os.Path): FileCache[Task] =
     FileCache[Task]((dir / "cache").toIO).copy(
       checksums = Nil,
-      cachePolicies = Seq(CachePolicy.FetchMissing)
+      cachePolicies = Seq(CachePolicy.FetchMissing),
+      // the local server answers right away: fail fast rather than after the default 5 minutes
+      // if it ever stops answering
+      readTimeout = Some(30.seconds)
     )
 
   private def run(cache: FileCache[Task], url: String) =
