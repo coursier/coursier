@@ -34,7 +34,7 @@ object Deps {
   def jna               = mvn"net.java.dev.jna:jna:5.19.1"
   def jniUtils          = mvn"io.get-coursier.jniutils:windows-jni-utils:${Versions.jniUtils}"
   def jol               = mvn"org.openjdk.jol:jol-core:0.17"
-  def jsch              = mvn"com.github.mwiede:jsch:2.28.8"
+  def jsch              = mvn"com.github.mwiede:jsch:2.28.9"
   // The Scala 2 and Scala 3 modules use different jsoniter-scala versions, see Versions.scala
   private def jsoniterScalaVersion(sv: String) =
     if (sv.startsWith("3.")) Versions.jsoniterScala else Versions.jsoniterScalaScala2
