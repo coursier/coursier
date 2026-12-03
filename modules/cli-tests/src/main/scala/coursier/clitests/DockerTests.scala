@@ -12,6 +12,7 @@ import scala.util.control.NonFatal
 abstract class DockerTests extends TestSuite {
 
   def launcher: String
+  def isNative: Boolean
 
   // set to true to speed up tests locally
   // needs 'cs vm start' to have been run before that
@@ -133,9 +134,19 @@ abstract class DockerTests extends TestSuite {
         os.remove.all(tmpDir)
     }
 
+  // On macOS, these tests boot a VM, which takes minutes on the CI, where it runs without
+  // hardware virtualization. Only the tests of the native launchers run them there.
+  private def skipOnMac = System.getenv("CI") != null && !isNative
+
   val tests =
-    if (Properties.isLinux || Properties.isMac)
+    if (Properties.isLinux || (Properties.isMac && !skipOnMac))
       actualTests
+    else if (Properties.isMac)
+      Tests {
+        test("only run against the native launcher on the CI on macOS") {
+          "disabled"
+        }
+      }
     else
       Tests {
         test("disabled on Windows") {
