@@ -19,7 +19,16 @@ trait CoursierPublishModule extends PublishModule
     organization = "io.get-coursier",
     url = "https://github.com/coursier/coursier",
     licenses = Seq(License.`Apache-2.0`),
-    versionControl = VersionControl.github("coursier", "coursier"),
+    // not VersionControl.github, whose connection URLs git can't use (GitHub dropped git://, and
+    // ssh://git@github.com:owner/repo.git makes git look for a host named github.com:owner).
+    // Bumping Mill to a version where VersionControl.github generates https and
+    // ssh://git@github.com/owner/repo.git URLs might allow to revert back to it:
+    // versionControl = VersionControl.github("coursier", "coursier"),
+    versionControl = VersionControl(
+      browsableRepository = Some("https://github.com/coursier/coursier"),
+      connection = Some("scm:git:https://github.com/coursier/coursier.git"),
+      developerConnection = Some("scm:git:ssh://git@github.com/coursier/coursier.git")
+    ),
     developers = Seq(
       Developer("alexarchambault", "Alex Archambault", "https://github.com/alexarchambault")
     )
