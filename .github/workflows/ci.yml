@@ -98,21 +98,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        OS: ["ubuntu-latest"]
+        OS: ["ubuntu-latest", "ubuntu-24.04-arm", "macos-15-intel", "macos-15", "windows-latest"]
         SCALA_VERSION: ["${{ needs.scala-versions.outputs.scala213 }}"]
         include:
-          - OS: "ubuntu-24.04-arm"
-            SCALA_VERSION: "${{ needs.scala-versions.outputs.scala213 }}"
-          - OS: "macos-15-intel"
-            SCALA_VERSION: "${{ needs.scala-versions.outputs.scala213 }}"
-          - OS: "macos-15"
-            SCALA_VERSION: "${{ needs.scala-versions.outputs.scala213 }}"
-          - OS: "windows-latest"
-            SCALA_VERSION: "${{ needs.scala-versions.outputs.scala213 }}"
           - OS: "ubuntu-latest"
             SCALA_VERSION: "${{ needs.scala-versions.outputs.scala212 }}"
           - OS: "ubuntu-latest"
             SCALA_VERSION: "${{ needs.scala-versions.outputs.scala3 }}"
+        # The repository gets few macOS runners, so macos-15-intel only runs on main and for
+        # releases ('include' entries can't be excluded, hence the OS list above)
+        exclude:
+          - OS: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'none' }}
     steps:
     - name: Don't convert LF to CRLF during checkout
       if: runner.os == 'Windows'
@@ -526,17 +522,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        OS: ["ubuntu-latest"]
-        OSSHORT: ["linux"]
-        include:
-          - OS: "windows-latest"
-            OSSHORT: "windows"
-          - OS: "macos-15-intel"
-            OSSHORT: "mac"
-          - OS: "macos-15"
-            OSSHORT: "mac-arm"
-          - OS: "ubuntu-24.04-arm"
-            OSSHORT: "linux-arm"
+        OS: ["ubuntu-latest", "windows-latest", "macos-15-intel", "macos-15", "ubuntu-24.04-arm"]
+        # The repository gets few macOS runners, so macos-15-intel only runs on main and for
+        # releases. The launchers it builds are only uploaded from there.
+        exclude:
+          - OS: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'none' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -578,7 +568,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.selective.outputs.affected != 'false'
         with:
-          name: launchers-${{ matrix.OSSHORT }}
+          # launchers-linux, launchers-linux-arm, launchers-windows, launchers-mac, launchers-mac-arm
+          name: launchers-${{ runner.os == 'Linux' && 'linux' || runner.os == 'Windows' && 'windows' || 'mac' }}${{ runner.arch == 'ARM64' && '-arm' || '' }}
           path: artifacts/
           if-no-files-found: error
           retention-days: 2
