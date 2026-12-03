@@ -148,6 +148,10 @@ import scala.util.control.NonFatal
   private val cacheErrors = artifact.changing ||
     artifact.extra.contains("cache-errors")
 
+  /** The `User-Agent` our requests are sent with, which a rate-limited host throttles */
+  private def effectiveUserAgent: String =
+    userAgentOpt.getOrElse(CacheUrl.defaultUserAgent)
+
   private def cacheErrors0: Boolean = cacheErrors || referenceFileOpt.exists(_.exists())
 
   private object Blocking {
@@ -203,8 +207,9 @@ import scala.util.control.NonFatal
           hostThrottle.holdOff(url) match {
             case HostThrottle.Clear =>
               urlLastModifiedOnce0(url, currentLastModifiedOpt, logger, allCredentials0)
-            case HostThrottle.Wait(left)    => Left(Downloader.heldOff(url, left))
-            case HostThrottle.TooLong(left) => Left(Downloader.heldOff(url, left))
+            case HostThrottle.Wait(left) => Left(Downloader.heldOff(url, left, effectiveUserAgent))
+            case HostThrottle.TooLong(left) =>
+              Left(Downloader.heldOff(url, left, effectiveUserAgent))
           }
       }
 
@@ -252,7 +257,8 @@ import scala.util.control.NonFatal
                   new ArtifactError.RetryableHttpError(
                     url,
                     Downloader.tooManyRequestsResponseCode,
-                    retryAfterOpt
+                    retryAfterOpt,
+                    Some(effectiveUserAgent)
                   )
                 )
               }
@@ -344,8 +350,9 @@ import scala.util.control.NonFatal
           hostThrottle.holdOff(url) match {
             case HostThrottle.Clear =>
               doDownload0(file, url, keepHeaderChecksums, allCredentials0, tmp)
-            case HostThrottle.Wait(left)    => Left(Downloader.heldOff(url, left))
-            case HostThrottle.TooLong(left) => Left(Downloader.heldOff(url, left))
+            case HostThrottle.Wait(left) => Left(Downloader.heldOff(url, left, effectiveUserAgent))
+            case HostThrottle.TooLong(left) =>
+              Left(Downloader.heldOff(url, left, effectiveUserAgent))
           }
       }
 
@@ -426,7 +433,14 @@ import scala.util.control.NonFatal
         else if (rejectNonAuthoritativeResponses && respCodeOpt.contains(203))
           Left(new ArtifactError.NonAuthoritative(url))
         else if (respCodeOpt.contains(Downloader.tooManyRequestsResponseCode))
-          Left(new ArtifactError.RetryableHttpError(url, respCodeOpt.get, retryAfterOpt))
+          Left(
+            new ArtifactError.RetryableHttpError(
+              url,
+              respCodeOpt.get,
+              retryAfterOpt,
+              Some(effectiveUserAgent)
+            )
+          )
         else if (respCodeOpt.contains(Downloader.requestTimeoutResponseCode))
           Left(new ArtifactError.RequestTimeout(url, Downloader.retryAfter(conn, clock)))
         else if (respCodeOpt.exists(c => c / 100 == 5))
@@ -1206,8 +1220,17 @@ object Downloader {
     * what this request would have got as well - and `left` is how much of that pause is still to
     * run, so that an artifact which runs out of budget waiting still reports what it waited on.
     */
-  private def heldOff(url: String, left: FiniteDuration): ArtifactError.RetryableHttpError =
-    new ArtifactError.RetryableHttpError(url, tooManyRequestsResponseCode, Some(left))
+  private def heldOff(
+    url: String,
+    left: FiniteDuration,
+    userAgent: String
+  ): ArtifactError.RetryableHttpError =
+    new ArtifactError.RetryableHttpError(
+      url,
+      tooManyRequestsResponseCode,
+      Some(left),
+      Some(userAgent)
+    )
 
   private lazy val maxRetryAfterOpt: Option[FiniteDuration] =
     CacheEnv.defaultMaxHttpRetryAfter(CacheEnv.maxHttpRetryAfter.read())

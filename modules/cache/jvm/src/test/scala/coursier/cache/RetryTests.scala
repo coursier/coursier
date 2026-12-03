@@ -247,6 +247,50 @@ object RetryTests extends TestSuite {
       }
     }
 
+    test("name the User-Agent that got rate limited") {
+      TestretryHandler.reset()
+      TestretryHandler.responseCode = 429
+      TestretryHandler.responseHeaders = Map("Retry-After" -> "3600")
+
+      def checkAgent(result: Either[ArtifactError, File], expectedAgent: String): Unit =
+        result match {
+          case Left(e: ArtifactError.RetryableHttpError) =>
+            assert(e.userAgentOpt.contains(expectedAgent))
+            assert(e.getMessage.contains(s"""User-Agent: "$expectedAgent""""))
+          case other =>
+            throw new Exception(s"Unexpected result: $other", other.left.toOption.orNull)
+        }
+
+      withTmpDir { dir =>
+        val cache = fileCache(dir).withUserAgent("Custom/1.2 (contact: ops@example.com)")
+        val other = Artifact("testretry://fake.host/test/other.txt")
+
+        // the request that got the 429, then one held off on the strength of it
+        checkAgent(get(cache, artifact), "Custom/1.2 (contact: ops@example.com)")
+        checkAgent(get(cache, other), "Custom/1.2 (contact: ops@example.com)")
+        assert(TestretryHandler.connections.get() == 1)
+      }
+
+      TestretryHandler.reset()
+      TestretryHandler.responseCode = 429
+      TestretryHandler.responseHeaders = Map("Retry-After" -> "3600")
+
+      withTmpDir { dir =>
+        val cache = fileCache(dir)
+          .copy(
+            cachePolicies = Seq(CachePolicy.Update),
+            ttl = Some(1.hour)
+          )
+        // a cached file, so that the 429 answers the HEAD request of the update check
+        val file = cache.localFile(artifact.url)
+        file.getParentFile.mkdirs()
+        Files.write(file.toPath, "cached-content".getBytes(UTF_8))
+
+        checkAgent(get(cache, artifact), CacheUrl.defaultUserAgent)
+        assert(TestretryHandler.attempts.get() == 0)
+      }
+    }
+
     test("give up rather than keep asking when Retry-After is longer than we will wait") {
       TestretryHandler.reset()
       TestretryHandler.responseCode = 429
