@@ -48,6 +48,7 @@ object CoursierProperties {
     "coursier.mirrors.extra",
     "coursier.mode",
     "coursier.parallel-download-count",
+    "coursier.prefer-central-mirror",
     "coursier.priviledged.archive.cache",
     "coursier.read-timeout",
     "coursier.repositories",

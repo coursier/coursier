@@ -37,7 +37,8 @@ abstract class PlatformResolve {
   /** Default value for mirror repositories
     *
     * Mirrors from the coursier configuration come first, so that they take precedence over the ones
-    * read from the Maven settings file.
+    * read from the Maven settings file. The preferred Maven Central mirror comes last, so that it
+    * only applies if no other mirror replaces Maven Central.
     */
   lazy val defaultMirrors: Seq[Mirror] =
     CoursierEnv.defaultMirrors(
@@ -50,7 +51,8 @@ abstract class PlatformResolve {
         CoursierEnv.mavenSettings.read(),
         CoursierEnv.mavenHome.read(),
         CoursierEnv.mavenHomeFallback.read()
-      )
+      ) ++
+      CoursierEnv.preferredCentralMirrors(CoursierEnv.preferCentralMirror.read())
 
   def confFileMirrors(confFile: Path): Seq[Mirror] =
     CoursierEnv.confFileMirrors(confFile)

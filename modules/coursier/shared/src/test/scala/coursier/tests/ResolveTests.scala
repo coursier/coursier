@@ -20,7 +20,13 @@ import coursier.core.VariantSelector.VariantMatcher
 import coursier.error.ResolutionError
 import coursier.ivy.IvyRepository
 import coursier.maven.{MavenRepository, MavenRepositoryLike}
-import coursier.params.{MavenMirror, Mirror, ResolutionParams, TreeMirror}
+import coursier.params.{
+  MavenMirror,
+  MavenMirrorWithFallback,
+  Mirror,
+  ResolutionParams,
+  TreeMirror
+}
 import coursier.util.{Artifact, EitherT, ModuleMatchers, Task}
 import coursier.util.StringInterpolators._
 import coursier.version.{ConstraintReconciliation, Latest, Version, VersionConstraint}
@@ -358,6 +364,35 @@ object ResolveTests extends TestSuite {
           }
           test {
             run(TreeMirror("https://jcenter.bintray.com/", "https://repo1.maven.org/maven2/"))
+          }
+        }
+      }
+
+      test("mavenMirrorWithFallback") {
+        test("mirrorFirst") {
+          run(MavenMirrorWithFallback(
+            Seq("https://repo1.maven.org/maven2"),
+            "https://jcenter.bintray.com"
+          ))
+        }
+        test("fallback") {
+          async {
+            // nothing is available from this mirror in the test data
+            val res = await {
+              resolve
+                .addMirrors(MavenMirrorWithFallback(
+                  Seq("https://repo1.maven.org/maven2"),
+                  "https://mirror.example.com/maven2"
+                ))
+                .addDependencies(dep"io.get-coursier:coursier-cli_2.12:1.1.0-M8")
+                .future()
+            }
+
+            await(validateDependencies(res))
+
+            val artifacts = res.artifacts()
+            assert(artifacts.nonEmpty)
+            assert(artifacts.forall(_.url.startsWith("https://repo1.maven.org/maven2/")))
           }
         }
       }
