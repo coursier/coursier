@@ -25,9 +25,9 @@ concurrency:
 # job, written by a single job on main, and only read by the other jobs and the other runs
 # (pull requests can read the caches of main, but would evict them if they wrote theirs):
 # - Linux-X64: written by compile-publish-all
-# - macOS-X64, macOS-ARM64, Windows-X64: written by generate-native-launchers (it fetches
-#   GraalVM on top of what the tests fetch)
-# - Linux-ARM64 and Windows-ARM64 have none, there's no room left for them
+# - macOS-X64, macOS-ARM64, Windows-X64, Linux-ARM64: written by generate-native-launchers (it
+#   fetches GraalVM on top of what the tests fetch)
+# - Windows-ARM64 has none, there's no room left for it (the other ones take about 8 GB)
 
 jobs:
   compile-publish-all:
@@ -630,8 +630,8 @@ jobs:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
           disableFallback: true
-          # writes the macOS and Windows caches, see the top of this file
-          cacheMode: ${{ github.ref == 'refs/heads/main' && runner.os != 'Linux' && 'write' || 'read' }}
+          # writes the macOS, Windows and Linux-ARM64 caches, see the top of this file
+          cacheMode: ${{ github.ref == 'refs/heads/main' && (runner.os != 'Linux' || runner.arch == 'ARM64') && 'write' || 'read' }}
       - run: sudo apt-get install -y nailgun
         if: runner.os == 'Linux'
       - run: .github/scripts/maybe-with-graalvm-home.sh nativeTests
