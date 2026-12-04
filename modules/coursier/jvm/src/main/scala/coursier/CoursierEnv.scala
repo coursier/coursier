@@ -1,8 +1,8 @@
 package coursier
 
 import coursier.cache.CacheEnv
-import coursier.maven.MavenSettings
-import coursier.params.{MavenSettingsMirror, Mirror, MirrorConfFile}
+import coursier.maven.{MavenRepositoryLike, MavenSettings}
+import coursier.params.{MavenMirrorWithFallback, MavenSettingsMirror, Mirror, MirrorConfFile}
 import coursier.parse.RepositoryParser
 import coursier.util.{EnvEntry, EnvValues}
 
@@ -32,6 +32,16 @@ object CoursierEnv {
 
   /** Env var and Java prop names for extra mirror repositories */
   val mirrorsExtra = EnvEntry("COURSIER_EXTRA_MIRRORS", "coursier.mirrors.extra")
+
+  /** Env var and Java prop names for a mirror of Maven Central, tried before Maven Central
+    *
+    * The value is a Maven repository, like `gcs` or
+    * `https://maven-central.storage-download.googleapis.com/maven2`. Maven Central is kept after
+    * the mirror, as a fallback for modules the mirror doesn't have, see
+    * [[preferredCentralMirrors]].
+    */
+  val preferCentralMirror =
+    EnvEntry("COURSIER_PREFER_CENTRAL_MIRROR", "coursier.prefer-central-mirror")
 
   /** Env var and Java prop names for the coursier configuration directory (prefer alternatives) */
   val configDir = CacheEnv.configDir
@@ -164,6 +174,40 @@ object CoursierEnv {
 
   private def firstValue(values: EnvValues): Option[String] =
     values.env.orElse(values.prop).map(_.trim).filter(_.nonEmpty)
+
+  private val centralRoots = Seq(
+    "https://repo1.maven.org/maven2",
+    "http://repo1.maven.org/maven2",
+    "https://repo.maven.apache.org/maven2",
+    "http://repo.maven.apache.org/maven2"
+  )
+
+  /** Computes the Maven Central mirror to try before Maven Central from the passed env var and Java
+    * property
+    *
+    * The returned mirror keeps Maven Central after the mirror, see [[MavenMirrorWithFallback]]. It
+    * is meant to come after the other mirrors, so that it only applies to Maven Central if none of
+    * them replaces it.
+    *
+    * Throws if the value isn't a Maven repository.
+    */
+  def preferredCentralMirrors(values: EnvValues): Seq[Mirror] = {
+    val fromEnv = values.env.map(_.trim).filter(_.nonEmpty)
+      .map((_, s"environment variable ${preferCentralMirror.envName}"))
+    def fromProp = values.prop.map(_.trim).filter(_.nonEmpty)
+      .map((_, s"Java property ${preferCentralMirror.propName}"))
+    fromEnv.orElse(fromProp).toSeq.map {
+      case (value, origin) =>
+        RepositoryParser.repository(value) match {
+          case Right(m: MavenRepositoryLike) =>
+            MavenMirrorWithFallback(centralRoots, m.root, m.authentication)
+          case Right(_) =>
+            throw new Exception(s"Invalid $origin: '$value' is not a Maven repository")
+          case Left(err) =>
+            throw new Exception(s"Invalid $origin: $err")
+        }
+    }
+  }
 
   private val disablingValues = Set("false", "off", "0")
   private val enablingValues  = Set("true", "on", "1")
