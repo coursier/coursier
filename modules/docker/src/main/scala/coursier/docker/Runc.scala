@@ -41,11 +41,32 @@ object Runc {
     )
   }
 
+  /** SHA-256 checksums of the crun binaries that [[runc]] downloads
+    *
+    * crun is run as root (via sudo), so we check it against checksums pinned here, rather than
+    * trusting whatever the download (or the cache) gives us. These were computed from the binaries
+    * of the GitHub release, whose GPG signatures (`*.asc` assets) were checked against the key of
+    * the crun maintainer (AF60FCA3CDAA6DEAD157EA3A67E38F7A8BA21772).
+    */
+  private val crunSha256 = Map[(String, Cpu), String](
+    ("1.20", Cpu.X86_64) -> "e19a9a35484f3c75567219a7b6a4a580b43a0baa234df413655f48db023a200e",
+    ("1.20", Cpu.Arm64)  -> "2c70e82f994bfe03d9e49e8bd81d245b7fd0f1c475dc6b1d59f7d7e6a07cb30c"
+  )
+
+  def crunChecksum(
+    version: String = defaultCrunVersion,
+    cpu: Cpu = Cpu.get()
+  ): Option[String] =
+    crunSha256.get((version, cpu)).map("sha256:" + _)
+
   def runc(cache: Cache[Task]): File = {
 
     val logger = cache.loggerOpt.getOrElse(CacheLogger.nop)
 
     val runcArtifact = crunArtifact()
+    val runcChecksum = crunChecksum().getOrElse {
+      sys.error(s"No checksum known for ${runcArtifact.url}")
+    }
     val runcFile = Await.result(
       logger.using(cache.file(runcArtifact).run).future()(cache.ec),
       Duration.Inf
@@ -53,6 +74,9 @@ object Runc {
       case Left(err) => throw new Exception(err)
       case Right(f)  => f
     }
+
+    // deletes the file if it doesn't match, so that it's downloaded again next time
+    DockerUtil.checkDigest(runcFile, runcChecksum)
 
     val runcMadeExecutable = runcFile.setExecutable(true, false)
     if (!runcMadeExecutable)

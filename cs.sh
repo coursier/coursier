@@ -134,9 +134,15 @@ get_via_cache_server() {
 
 download() {
   mkdir -p "$(dirname "$CACHE_DEST")"
-  TMP_DEST="$CACHE_DEST.tmp-setup"
+  # Use a temporary file of our own, so that concurrent cs.sh runs don't write to (or move) the
+  # same file
+  TMP_DEST="$(mktemp "$CACHE_DEST.tmp-setup.XXXXXX")"
   echo "Downloading $CS_URL" 1>&2
-  curl --retry 5 --retry-delay 2 --retry-all-errors -fLo "$TMP_DEST" "$CS_URL"
+  curl --retry 5 --retry-delay 2 --retry-all-errors -fLo "$TMP_DEST" "$CS_URL" || {
+    status=$?
+    rm -f "$TMP_DEST"
+    exit "$status"
+  }
   mv "$TMP_DEST" "$CACHE_DEST"
 }
 
@@ -183,9 +189,13 @@ if [ ! -f "$CS_BIN_PATH" ]; then
   if [ "$IS_WINDOWS" != true ]; then
     chmod +x "$EXTRACTED_BIN"
   fi
-  # Moving a file is atomic, and concurrent runs move the same launcher here
+  # Moving a file is atomic, and concurrent runs move the same launcher here. On Windows, this
+  # fails if a concurrent cs.sh run already put the launcher there and is running it, which is fine
   mkdir -p "$EXTRACT_DEST"
-  mv -f "$EXTRACTED_BIN" "$CS_BIN_PATH"
+  if ! mv -f "$EXTRACTED_BIN" "$CS_BIN_PATH" && [ ! -f "$CS_BIN_PATH" ]; then
+    rm -rf "$EXTRACT_DIR"
+    exit 1
+  fi
   rm -rf "$EXTRACT_DIR"
   # Like coursier's ArchiveCache, give the extraction directory the last modified time of the
   # archive, so that ArchiveCache deems this extraction up-to-date
