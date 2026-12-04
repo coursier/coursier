@@ -47,9 +47,14 @@ jobs:
             echo "To release without the interface, tag a commit whose first line contains \"No interface release\"." >&2
             exit 1
           fi
+      # only reads the Linux-X64 cache, see the top of ci.yml (on tags, the cache it would write
+      # couldn't be read by other refs)
       - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
         with:
+          job: ${{ runner.os }}-${{ runner.arch }}
+          ignoreMatrix: true
           disableFallback: true
+          cacheMode: read
       # a 'v*' tag (ci.yml) releases the coursier modules, and the interface ones too if an
       # 'interface-v*' tag sits on the same commit, an 'interface-v*' tag alone
       # (interface-release.yml) the interface ones, see 'Select artifacts to publish' below
