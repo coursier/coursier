@@ -136,17 +136,27 @@ object ArtifactError {
   final class RetryableHttpError(
     val url: String,
     val responseCode: Int,
-    val retryAfterOpt: Option[FiniteDuration]
+    val retryAfterOpt: Option[FiniteDuration],
+    val userAgentOpt: Option[String]
   ) extends ArtifactError(
     "retryable HTTP error",
     // naming the pause matters when it is why we gave up: a Retry-After longer than
     // COURSIER_MAX_HTTP_RETRY_AFTER ends the download rather than being retried at that pace
-    s"$url (HTTP $responseCode" + retryAfterOpt.fold("")(d => s", Retry-After: $d") + ")"
+    s"$url (HTTP $responseCode" + retryAfterOpt.fold("")(d => s", Retry-After: $d") +
+      // rate limits are per client, and repositories tell clients apart by their User-Agent -
+      // naming it tells users which one got throttled, and what to quote when asking the
+      // repository about it (see https://central.sonatype.org/faq/429-tooling-provider/)
+      userAgentOpt.fold("")(agent => ", User-Agent: \"" + agent + "\"") + ")"
   ) {
     def this(
       url: String,
+      responseCode: Int,
+      retryAfterOpt: Option[FiniteDuration]
+    ) = this(url, responseCode, retryAfterOpt, None)
+    def this(
+      url: String,
       responseCode: Int
-    ) = this(url, responseCode, None)
+    ) = this(url, responseCode, None, None)
   }
   // format: on
 
