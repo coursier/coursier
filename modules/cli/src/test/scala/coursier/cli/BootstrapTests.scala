@@ -55,7 +55,9 @@ object BootstrapTests extends TestSuite {
 
     val content = coursier.cache.internal.FileUtil.readFully(Files.newInputStream(file.toPath))
 
-    val header = Seq[Byte](0x50, 0x4b, 0x03, 0x04)
+    // an Array rather than a List: indexOfSlice only takes its fast path when the size of both
+    // sides is known, and otherwise copies the whole content once per byte before the header
+    val header = Array[Byte](0x50, 0x4b, 0x03, 0x04)
     val idx    = content.indexOfSlice(header)
     if (idx < 0)
       throw new Exception(s"ZIP header not found in ${file.getPath}")

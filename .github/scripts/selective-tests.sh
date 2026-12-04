@@ -10,7 +10,7 @@
 # Usage:
 #   selective-tests.sh prepare <selector>...    (empty selectors are ignored)
 #   selective-tests.sh run [Mill option]... <selector> [-- <task argument>...]
-#   selective-tests.sh affected <selector>
+#   selective-tests.sh affected <selector> [output name]
 #
 # Selectors are Mill task selectors of test tasks, like `__:CsScalaJsTests.testForked` (see the
 # `*CiTests` traits in mill-build). They must list the test tasks themselves: a command
@@ -27,10 +27,11 @@
 # Mill tracks the files the build reads through `Task.Source(s)` (sources, test resources, the
 # test-metadata submodules, …) and the build code, but not the CI configuration or the scripts it
 # runs. So `prepare` falls back to running everything when one of these changed:
-# - the definition of the current job (`GITHUB_JOB`) in the workflow file, of the jobs it
-#   transitively `needs`, or the workflow-level settings (everything but the jobs) - changes to
-#   the other jobs, like the release-only ones, don't matter (the whole workflow file is compared
-#   when `GITHUB_JOB` isn't set, see workflow_part for the details),
+# - the definition of the current job (`GITHUB_JOB`, or the jobs of `SELECTIVE_TESTS_JOBS`) in
+#   the workflow file, of the jobs it transitively `needs`, or the workflow-level settings
+#   (everything but the jobs) - changes to the other jobs, like the release-only ones, don't
+#   matter (the whole workflow file is compared when neither is set, see workflow_part for the
+#   details),
 # - the paths of `always_relevant_paths` below, that matter to every job,
 # - the paths listed in `SELECTIVE_TESTS_EXTRA_PATHS`, that the job running `prepare` sets to
 #   the other files it uses, like the scripts its steps run.
@@ -43,10 +44,10 @@
 # `run '__.fix' -- --check`.
 #
 # `affected` doesn't run anything: it only tells whether the changes affect some task of its
-# selector, as `affected=true` or `affected=false` in `$GITHUB_OUTPUT`, so that a job can skip
-# steps that don't go through Mill's selective execution, like building and testing the native
-# launchers. Like `run`, it must follow a `prepare`, and it considers everything affected when
-# selective execution can't be used.
+# selector, as `affected=true` or `affected=false` in `$GITHUB_OUTPUT` (or under the output name
+# passed after the selector), so that a job can skip steps or jobs that don't go through Mill's
+# selective execution, like building and testing the native launchers. Like `run`, it must follow
+# a `prepare`, and it considers everything affected when selective execution can't be used.
 #
 # Environment:
 #   SELECTIVE_TESTS_BASE_SHA     base commit of the pull request (empty or unset otherwise)
@@ -55,6 +56,8 @@
 #                                `always_relevant_paths`
 #   GITHUB_EVENT_NAME            set by GitHub Actions, selective execution is used for pull_request only
 #   GITHUB_JOB                   set by GitHub Actions, id of the current job in the workflow file
+#   SELECTIVE_TESTS_JOBS         whitespace-separated ids of the jobs whose definitions matter, in
+#                                place of GITHUB_JOB, for a job deciding whether other jobs run
 #   SCALA_VERSION, CI, …         read by build.mill, must be the same for `prepare` and `run`
 
 set -euo pipefail
@@ -152,9 +155,9 @@ job_needs() {
   '
 }
 
-# Prints the parts of the workflow file content $1 that matter to job $2: the workflow-level
-# settings, the definition of the job, and those of the jobs it transitively needs (whose outputs
-# it can read).
+# Prints the parts of the workflow file content $1 that matter to the jobs $2 (space-separated):
+# the workflow-level settings, the definitions of the jobs, and those of the jobs they
+# transitively need (whose outputs they can read).
 workflow_relevant_part() {
   local content="$1" pending="$2" seen=" " job block need
   workflow_part header <<< "$content"
@@ -187,7 +190,10 @@ workflow_relevant_part() {
 # commit $1 and the working tree (and prints how when they did)
 workflow_changed() {
   local base="$1"
-  local job="${GITHUB_JOB:-}"
+  local job
+  # word splitting turns the whitespace-separated list into a space-separated one
+  # shellcheck disable=SC2086
+  job="$(echo ${SELECTIVE_TESTS_JOBS:-${GITHUB_JOB:-}})"
   if [ -z "$job" ]; then
     if git diff --quiet "$base" -- "$workflow"; then
       return 1
@@ -209,7 +215,7 @@ workflow_changed() {
   if [ "$base_part" = "$head_part" ]; then
     return 1
   fi
-  echo "The definition of job $job in $workflow, of the jobs it needs, or the workflow settings changed:"
+  echo "The definition of job(s) $job in $workflow, of the jobs they need, or the workflow settings changed:"
   diff <(echo "$base_part") <(echo "$head_part") || true
   return 0
 }
@@ -344,11 +350,12 @@ run() {
 }
 
 affected() {
-  if [ "$#" -ne 1 ]; then
-    echo "Usage: $0 affected <selector>" >&2
+  if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    echo "Usage: $0 affected <selector> [output name]" >&2
     exit 1
   fi
   local selector="$1"
+  local output="${2:-affected}"
   local result=true
 
   if [ -f "$saved_snapshot" ]; then
@@ -369,7 +376,7 @@ affected() {
   fi
 
   if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    echo "affected=$result" >> "$GITHUB_OUTPUT"
+    echo "$output=$result" >> "$GITHUB_OUTPUT"
   fi
 }
 
@@ -392,7 +399,7 @@ main() {
       affected "$@"
       ;;
     *)
-      echo "Usage: $0 prepare <selector>... | run [Mill option]... <selector> [-- <task argument>...] | affected <selector>" >&2
+      echo "Usage: $0 prepare <selector>... | run [Mill option]... <selector> [-- <task argument>...] | affected <selector> [output name]" >&2
       exit 1
       ;;
   esac
