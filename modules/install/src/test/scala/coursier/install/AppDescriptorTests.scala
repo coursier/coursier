@@ -6,6 +6,7 @@ import java.nio.file.{Files, FileSystemException, Path}
 import coursier.cache.{Cache, MockCache}
 import coursier.core.Repository
 import coursier.maven.MavenRepository
+import coursier.params.MavenMirror
 import coursier.parse.{DependencyParser, JavaOrScalaDependency}
 import coursier.testcache.TestCache
 import coursier.util.Task
@@ -339,6 +340,34 @@ object AppDescriptorTests extends TestSuite {
 
         assert(scalaVersionOpt == Some("3.7.2"))
         assert(moduleNames == Seq("lib_3"))
+      }
+    }
+
+    // the listing of the Scala versions must go through mirrors, like the resolution does
+    test("mirrors") {
+      withTempDir { repoDir =>
+        initRepo(repoDir)
+        writeVersions(repoDir, "com.example", "lib_3", Seq("1.0.0"))
+
+        // nothing at that location, like a repository that cannot be reached
+        val unreachableRepo = repoDir.resolve("unreachable").toUri.toASCIIString
+        val desc = AppDescriptor()
+          .copy(
+            repositories = Seq(MavenRepository(unreachableRepo)),
+            dependencies = Seq(dependency("com.example::lib:latest.release"))
+          )
+
+        expectCannotListScalaVersions(
+          desc.processDependencies(cache(repoDir), None, verbosity = 0, mirrors = Nil)
+        )
+
+        val mirror = MavenMirror(repoDir.toUri.toASCIIString, unreachableRepo)
+        desc.processDependencies(cache(repoDir), None, verbosity = 0, mirrors = Seq(mirror)) match {
+          case Left(err) => throw err
+          case Right((scalaVersionOpt, _, deps)) =>
+            assert(scalaVersionOpt.map(_.asString) == Some("3.7.2"))
+            assert(deps.map(_.module.name.value) == Seq("lib_3"))
+        }
       }
     }
 

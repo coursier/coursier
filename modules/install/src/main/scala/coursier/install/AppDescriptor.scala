@@ -7,7 +7,7 @@ import java.io.File
 import coursier.cache.{Cache, CacheLogger}
 import coursier.core.{Classifier, Dependency, Module, Repository, Resolution, Type}
 import coursier.Fetch
-import coursier.params.ResolutionParams
+import coursier.params.{Mirror, ResolutionParams}
 import coursier.parse.{JavaOrScalaDependency, JavaOrScalaModule}
 import coursier.util.{Artifact, Task}
 import coursier.util.StringInterpolators._
@@ -191,7 +191,26 @@ import coursier.version.{Latest, Version, VersionConstraint, VersionParse}
   ): Either[
     AppArtifacts.AppArtifactsException,
     (Option[VersionConstraint], Option[String], Seq[Dependency])
+  ] =
+    processDependencies(cache, platformOpt, verbosity, coursier.Resolve.defaultMirrors)
+
+  /** Settles on a Scala version (and platform suffix) for the dependencies
+    *
+    * @param mirrors
+    *   mirrors to apply to [[repositories]] when listing the available Scala versions, so that the
+    *   listing goes through the same repositories as the resolution
+    */
+  def processDependencies(
+    cache: Cache[Task],
+    platformOpt: Option[ScalaPlatform],
+    verbosity: Int,
+    mirrors: Seq[Mirror]
+  ): Either[
+    AppArtifacts.AppArtifactsException,
+    (Option[VersionConstraint], Option[String], Seq[Dependency])
   ] = {
+
+    val repositories = Mirror.replace(this.repositories, mirrors)
 
     val constraintOpt = scalaVersionOpt.map(VersionParse.versionConstraint)
 
@@ -295,7 +314,12 @@ import coursier.version.{Latest, Version, VersionConstraint, VersionParse}
 
       def versions() = coursier.Versions()
         .withModule(deps.head.module)
-        .copy(repositories = repositories, cache = cache)
+        .copy(
+          repositories = repositories,
+          cache = cache,
+          mirrorConfFiles = Nil,
+          mirrors = coursier.Resolve.defaultMirrors
+        )
         .result()
         .unsafeRun(wrapExceptions = true)(cache.ec)
         .versions
