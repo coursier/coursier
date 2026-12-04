@@ -273,5 +273,30 @@ object CsSh extends VersionPin {
     if (unexpected.nonEmpty)
       sys.error(s"cs.sh wrote in the cache of the cache server: ${unexpected.mkString(", ")}")
     System.err.println("OK (cache server): cs.sh left the cache of the cache server alone")
+
+    // check that concurrent runs starting from an empty cache don't step on each other's toes
+    // (they used to download and extract the launcher at the same temporary paths)
+    val concurrentHomeDir = workDir / "concurrent-home"
+    os.makeDir.all(concurrentHomeDir)
+    val concurrentRuns = (1 to 3).map { _ =>
+      os.proc(bashCommand, csShArg, "version").spawn(
+        cwd = workDir,
+        env = homeEnv(concurrentHomeDir),
+        stdout = os.Pipe,
+        mergeErrIntoOut = true
+      )
+    }
+    val concurrentOutputs = concurrentRuns.map { proc =>
+      val output = proc.stdout.text()
+      proc.join()
+      (proc.exitCode(), output)
+    }
+    for (((exitCode, output), idx) <- concurrentOutputs.zipWithIndex if exitCode != 0) {
+      System.err.print(output)
+      sys.error(s"Concurrent cs.sh run #${idx + 1} failed (exit code $exitCode)")
+    }
+    System.err.println(
+      s"OK: ${concurrentRuns.length} concurrent cs.sh runs from an empty cache succeeded"
+    )
   }
 }
