@@ -28,6 +28,10 @@ concurrency:
 # - macOS-X64, macOS-ARM64, Windows-X64, Linux-ARM64: written by generate-native-launchers (it
 #   fetches GraalVM on top of what the tests fetch)
 # - Windows-ARM64 has none, there's no room left for it (the other ones take about 8 GB)
+# The cache keys change with the build files. When they do, the jobs that only read fall back
+# to the latest cache of their OS and architecture (still mostly relevant), rather than starting
+# from scratch. The jobs writing caches don't, as each cache they save would then keep the
+# downloads of all the earlier ones, and grow with each change.
 
 jobs:
   compile-publish-all:
@@ -48,8 +52,8 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         # writes the Linux-X64 cache, see the top of this file
+        disableFallback: ${{ github.ref == 'refs/heads/main' }}
         cacheMode: ${{ github.ref == 'refs/heads/main' && 'write' || 'read' }}
     - run: |
         ./mill -i -j1 __.js.__.compile
@@ -81,7 +85,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - name: Get Scala versions from the build
       id: versions
@@ -123,7 +126,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - run: sudo apt-get install -y nailgun
       if: runner.os == 'Linux'
@@ -239,7 +241,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - run: sudo apt-get install -y nailgun
     # On pull requests, only run if affected by the changes, see the script
@@ -275,7 +276,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - run: npm install --ignore-scripts
     # On pull requests, only the tests affected by the changes run, see the script
@@ -306,7 +306,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     # `interface` is built with Scala 2.13 only, its tests run in the Scala 2.13 job
     - name: Select tests
@@ -345,7 +344,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     # On pull requests, only the checks affected by the changes run, see the script
     - name: Snapshot MiMa inputs at the base commit
@@ -373,7 +371,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     # On pull requests, the website is only built if the changes affect it
     - name: Snapshot the inputs of the website at the base commit
@@ -449,7 +446,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3.1.1
     - run: cs launch scalafmt -- --check
@@ -467,7 +463,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     # On pull requests, only the modules affected by the changes are checked, see the script
     - name: Snapshot Scalafix inputs at the base commit
@@ -499,7 +494,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     # On pull requests, cs.sh is only tested if the changes affect it
     - name: Check whether the changes affect cs.sh
@@ -573,7 +567,6 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           cacheMode: read
       - name: Check whether the changes affect the launchers
         id: selective
@@ -629,8 +622,8 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           # writes the macOS, Windows and Linux-ARM64 caches, see the top of this file
+          disableFallback: ${{ github.ref == 'refs/heads/main' && (runner.os != 'Linux' || runner.arch == 'ARM64') }}
           cacheMode: ${{ github.ref == 'refs/heads/main' && (runner.os != 'Linux' || runner.arch == 'ARM64') && 'write' || 'read' }}
       - run: sudo apt-get install -y nailgun
         if: runner.os == 'Linux'
@@ -676,7 +669,6 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           cacheMode: read
       - run: sudo apt-get install -y nailgun
       - run: .github/scripts/maybe-with-graalvm-home.sh nativeCompatTests
@@ -725,7 +717,6 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           cacheMode: read
       - run: sudo apt-get install -y nailgun
         if: runner.os == 'Linux'
@@ -772,7 +763,6 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           cacheMode: read
       - run: sudo apt-get install -y nailgun
         if: runner.os == 'Linux'
@@ -818,7 +808,6 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           cacheMode: read
       - run: sudo apt-get install -y nailgun
         if: runner.os == 'Linux'
@@ -913,7 +902,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - name: Wait for sync to Central
       run: ./mill -i waitForSync
@@ -946,7 +934,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - name: Wait for sync to Central
       run: ./mill -i waitForSync
@@ -979,7 +966,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - name: Wait for sync to Central
       run: ./mill -i waitForSync
@@ -1019,7 +1005,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
@@ -1120,7 +1105,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - name: Open a PR bumping CS_VERSION in cs.sh
       run: ./mill -i updateCsShVersion
@@ -1144,7 +1128,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - name: Open a PR bumping csDocker in mill-build/src/coursierbuild/Versions.scala
       run: ./mill -i updateCsDockerVersion
@@ -1236,7 +1219,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
@@ -1268,7 +1250,6 @@ jobs:
       with:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
-        disableFallback: true
         cacheMode: read
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
@@ -1335,7 +1316,6 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           cacheMode: read
       - run: ./mill -i updateBrewFormula
         env:
@@ -1358,7 +1338,6 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           cacheMode: read
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1388,7 +1367,6 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           cacheMode: read
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

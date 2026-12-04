@@ -53,7 +53,6 @@ jobs:
         with:
           job: ${{ runner.os }}-${{ runner.arch }}
           ignoreMatrix: true
-          disableFallback: true
           cacheMode: read
       # a 'v*' tag (ci.yml) releases the coursier modules, and the interface ones too if an
       # 'interface-v*' tag sits on the same commit, an 'interface-v*' tag alone
