@@ -7,6 +7,7 @@ import coursier.cache.FileCache
 import coursier.cache.CacheLogger
 import java.io.File
 import coursier.cache.ArtifactError
+import coursier.docker.DockerUtil
 import scala.util.Properties
 import coursier.cache.util.Cpu
 import coursier.cache.util.Os
@@ -17,8 +18,6 @@ import java.nio.charset.StandardCharsets
 import scala.jdk.CollectionConverters._
 import scala.collection.mutable.ListBuffer
 import java.util.zip.GZIPInputStream
-import java.security.MessageDigest
-import java.math.BigInteger
 
 final case class QemuFiles(
   qemu: os.Path,
@@ -125,7 +124,7 @@ object QemuFiles {
               case Some(detailsFromIndex) =>
                 val url = detailsFromIndex
                   .find(_.startsWith("Filename: "))
-                  .map("http://http.us.debian.org/debian/" + _.stripPrefix("Filename: "))
+                  .map("https://deb.debian.org/debian/" + _.stripPrefix("Filename: "))
                   .getOrElse {
                     throw new Exception(
                       s"Entry for package $packageName in ${debIndexArtifact.url} has no filename"
@@ -183,6 +182,26 @@ object QemuFiles {
     }
   }
 
+  /** Checks the SHA-256 of the Debian package the bios comes from, if any
+    *
+    * This must be run before asking ArchiveCache for the bios, so that nothing gets unpacked on
+    * disk from a package whose checksum doesn't match.
+    */
+  private[vm] def checkBiosDebPkg(
+    artifacts: Artifacts,
+    archiveCache: ArchiveCache[Task]
+  ): Task[Unit] =
+    artifacts.bios match {
+      case None => Task.point(())
+      case Some((_, debPkg, sha256)) =>
+        archiveCache.cache.file(debPkg).run.flatMap {
+          case Left(err) => Task.fail(new Exception(err))
+          case Right(f)  =>
+            // deletes the package if it doesn't match, so that it's downloaded again next time
+            Task.delay(DockerUtil.checkDigest(f, s"sha256:$sha256"))
+        }
+    }
+
   def default(
     artifactsTask: Task[Artifacts] = Artifacts.default(),
     archiveCache: ArchiveCache[Task] = ArchiveCache()
@@ -205,7 +224,9 @@ object QemuFiles {
         // First download every artifact with 'distinct', to work around "Attempts to download … twice" issues
         // (coursier logger not accepting concurrent downloads of the same URL)
         Task.gather.gather(artifacts0.map(baseArtifact).distinct.map(taskFor)).flatMap { _ =>
-          Task.gather.gather(artifacts0.map(taskFor))
+          checkBiosDebPkg(artifacts, archiveCache).flatMap { _ =>
+            Task.gather.gather(artifacts0.map(taskFor))
+          }
         }
 
       downloadTask.flatMap { downloadResults =>
@@ -224,30 +245,11 @@ object QemuFiles {
                   case Right(f) => os.Path(f)
                 }
                 (qemu0, None, virtioRom0)
-              case Some((_, _, sha256)) =>
-                val Seq(qemu0, biosDebPkg, bios0, virtioRom0) = downloadResults.collect {
+              case Some(_) =>
+                val Seq(qemu0, _, bios0, virtioRom0) = downloadResults.collect {
                   case Right(f) => os.Path(f)
                 }
-                // FIXME Ideally, we should check the sha-256 before letting ArchiveCache unpack things on disk
-                val rawDigest = Using.resource(os.read.inputStream(biosDebPkg)) { is =>
-                  val md   = MessageDigest.getInstance("SHA-256")
-                  val buf  = Array.ofDim[Byte](64 * 1024)
-                  var read = 0
-                  while ({
-                    read = is.read(buf)
-                    read >= 0
-                  })
-                    md.update(buf, 0, read)
-                  md.digest()
-                }
-                val rawChecksum = new BigInteger(1, rawDigest).toString(16)
-                val checksum    = "0" * (64 - rawChecksum.length) + rawChecksum
-                if (checksum == sha256)
-                  (qemu0, Some(bios0), virtioRom0)
-                else
-                  throw new Exception(
-                    s"Invalid SHA-256 checksum for $bios0 (got $checksum, expected $sha256)"
-                  )
+                (qemu0, Some(bios0), virtioRom0)
             }
 
             postProcessQemuBinary(qemu)
