@@ -30,6 +30,14 @@ object MavenRepository {
       versionsCheckHasModule = true,
       checkModule = false
     )
+  def apply(
+    root: String,
+    authentication: Option[Authentication],
+    changing: Option[Boolean],
+    versionsCheckHasModule: Boolean,
+    checkModule: Boolean
+  ): MavenRepository =
+    new MavenRepository(root, authentication, changing, versionsCheckHasModule, checkModule)
 }
 
 @data(
@@ -45,7 +53,10 @@ object MavenRepository {
   @since
   override val versionsCheckHasModule: Boolean = true,
   @since
-  override val checkModule: Boolean = false
+  override val checkModule: Boolean = false,
+  @since
+  releases: Boolean = true,
+  snapshots: Boolean = true
 ) extends MavenRepositoryLike.WithModuleSupport with Repository.VersionApi
     with MavenRepositoryHelpers {
 
@@ -53,7 +64,9 @@ object MavenRepository {
     root,
     authentication,
     changing,
-    checkModule
+    checkModule,
+    releases,
+    snapshots
   )
 
   def artifacts(
@@ -98,6 +111,17 @@ object MavenRepository {
     F: Monad[F]
   ): EitherT[F, String, (Versions, String)] =
     internal.fetchVersions(module, fetch)
+
+  // skips the module existence check too, when this repository hosts no versions at all
+  override def versions[F[_]](
+    module: Module,
+    fetch: Repository.Fetch[F],
+    versionsCheckHasModule: Boolean
+  )(implicit
+    F: Monad[F]
+  ): EitherT[F, String, (Versions, String)] =
+    if (internal.hostsNothing) internal.noVersions
+    else super.versions(module, fetch, versionsCheckHasModule)
 
   override def completeOpt[F[_]: Monad](fetch: Repository.Fetch[F]): Some[Repository.Complete[F]] =
     Some(MavenComplete(this, fetch, Monad[F]))

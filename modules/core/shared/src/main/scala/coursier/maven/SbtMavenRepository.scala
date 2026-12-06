@@ -52,7 +52,9 @@ object SbtMavenRepository {
       authentication = repo.authentication,
       changing = repo.changing,
       versionsCheckHasModule = repo.versionsCheckHasModule,
-      checkModule = repo.checkModule
+      checkModule = repo.checkModule,
+      releases = repo.releases,
+      snapshots = repo.snapshots
     )
 
   def apply(
@@ -62,12 +64,33 @@ object SbtMavenRepository {
     versionsCheckHasModule: Boolean,
     checkModule: Boolean
   ): SbtMavenRepository =
+    SbtMavenRepository(
+      root = root,
+      authentication = authentication,
+      changing = changing,
+      versionsCheckHasModule = versionsCheckHasModule,
+      checkModule = checkModule,
+      releases = true,
+      snapshots = true
+    )
+
+  def apply(
+    root: String,
+    authentication: Option[Authentication],
+    changing: Option[Boolean],
+    versionsCheckHasModule: Boolean,
+    checkModule: Boolean,
+    releases: Boolean,
+    snapshots: Boolean
+  ): SbtMavenRepository =
     new SbtMavenRepository(
       root = root.stripSuffix("/"),
       authentication = authentication,
       changing = changing,
       versionsCheckHasModule = versionsCheckHasModule,
-      checkModule = checkModule
+      checkModule = checkModule,
+      releases = releases,
+      snapshots = snapshots
     )
 
   private def extraAttributes(s: String)
@@ -176,14 +199,24 @@ object SbtMavenRepository {
   val changing: Option[Boolean] = None,
   override val versionsCheckHasModule: Boolean = true,
   @since
-  checkModule: Boolean = false
+  checkModule: Boolean = false,
+  @since
+  releases: Boolean = true,
+  snapshots: Boolean = true
 ) extends MavenRepositoryLike.WithModuleSupport with Repository.VersionApi
     with SbtMavenRepositoryHelpers { self =>
 
   assert(!root.endsWith("/"))
 
   private val internal =
-    new MavenRepositoryInternal(root, authentication, changing, checkModule) {
+    new MavenRepositoryInternal(
+      root,
+      authentication,
+      changing,
+      checkModule,
+      releases,
+      snapshots
+    ) {
 
       override def moduleDirectory(module: Module): String =
         self.moduleDirectory(module)
@@ -260,6 +293,17 @@ object SbtMavenRepository {
     F: Monad[F]
   ): EitherT[F, String, (Versions, String)] =
     internal.fetchVersions(module, fetch)
+
+  // skips the module existence check too, when this repository hosts no versions at all
+  override def versions[F[_]](
+    module: Module,
+    fetch: Repository.Fetch[F],
+    versionsCheckHasModule: Boolean
+  )(implicit
+    F: Monad[F]
+  ): EitherT[F, String, (Versions, String)] =
+    if (internal.hostsNothing) internal.noVersions
+    else super.versions(module, fetch, versionsCheckHasModule)
 
   override def completeOpt[F[_]: Monad](fetch: Repository.Fetch[F]): Some[Repository.Complete[F]] =
     Some(MavenComplete(this, fetch, Monad[F]))

@@ -24,8 +24,9 @@ object PlatformRepositoryParserTests extends TestSuite {
     }
 
     test("Maven Central") {
+      // Unlike "central", a URL isn't assumed to only host releases
       val res         = RepositoryParser.repository("https://repo1.maven.org/maven2")
-      val expectedRes = Right(Repositories.central)
+      val expectedRes = Right(Repositories.central.copy(snapshots = true))
       assert(res == expectedRes)
     }
 

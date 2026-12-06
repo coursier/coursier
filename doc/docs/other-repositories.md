@@ -114,6 +114,17 @@ In that case, artifacts such as those are expected:
 /Users/alex/test-repo/the/organization/the-name/X.Y.Z/the-name-X.Y.Z.jar
 ```
 
+#### Releases and snapshots
+
+Like Maven's `<releases>` and `<snapshots>` settings of a repository, the `releases` and `snapshots` fields of `MavenRepository` tell whether a repository hosts releases and snapshot versions, like `1.0-SNAPSHOT` or `1.0-20240101.123456-1`. Both are `true` by default. Coursier doesn't ask a repository for versions it doesn't host, and leaves them out of the versions it lists, used for version ranges and `latest.*` versions:
+```scala
+MavenRepository("https://repo.example.com/releases").copy(snapshots = false)
+```
+
+From the Java API, use `withReleases` and `withSnapshots` of `coursierapi.MavenRepository`.
+
+Maven Central only hosts releases, so `central`, and Google's mirrors of it, `gcs`, `gcs-eu` and `gcs-asia`, have `snapshots` set to `false`. With Maven Central listed before a snapshot repository, looking up a snapshot then doesn't cost requests to Maven Central. The snapshot repository of Maven Central, `central:maven-snapshots`, only hosts snapshots, and has `releases` set to `false`. Repositories passed as URLs, including the URL of Maven Central, host both, as a proxy might also host snapshots.
+
 ### Ivy repositories
 
 These consist in a URL, prefixed with `ivy:`, and optionally followed by an "Ivy pattern":

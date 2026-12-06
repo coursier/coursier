@@ -132,7 +132,7 @@ import dataclass.data
 
   def candidatesInInterval(itv: VersionInterval0)
     : Iterator[Version0] = {
-    val fromRelease = Some(release0).filter(itv.contains)
+    val fromRelease = Some(release0).filter(_.repr.nonEmpty).filter(itv.contains)
     def fromAvailable = available0
       .filter(itv.contains)
       .filter(v => !fromRelease.contains(v))

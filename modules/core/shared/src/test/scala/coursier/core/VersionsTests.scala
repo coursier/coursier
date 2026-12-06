@@ -1,6 +1,10 @@
 package coursier.core
 
-import coursier.version.{Latest => Latest0, Version => Version0}
+import coursier.version.{
+  Latest => Latest0,
+  Version => Version0,
+  VersionInterval => VersionInterval0
+}
 import utest._
 
 object VersionsTests extends TestSuite {
@@ -83,6 +87,15 @@ object VersionsTests extends TestSuite {
           Version0("1.0.0")
         )
         assert(candidates == expected)
+      }
+    }
+
+    test("candidatesInInterval") {
+      test("should ignore an empty release") {
+        val v = Versions(Version0(""), Version0(""), List(Version0("1.0-RC1")), None)
+        val candidates =
+          v.candidatesInInterval(VersionInterval0(None, Some(Version0("3.0")), false, false)).toList
+        assert(candidates == List(Version0("1.0-RC1")))
       }
     }
 

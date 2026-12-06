@@ -1,8 +1,9 @@
 package coursier.tests.parse
 
+import coursier.Repositories
 import coursier.core.Repository
 import coursier.ivy.IvyRepository
-import coursier.maven.MavenRepositoryLike
+import coursier.maven.{MavenRepository, MavenRepositoryLike}
 import coursier.parse._
 import utest._
 
@@ -123,6 +124,37 @@ object RepositoryParserTests extends TestSuite {
       test("foo") {
         val res = RepositoryParser.repository("central:foo")
         assert(res.exists(isMavenRepo))
+      }
+    }
+
+    test("releasesAndSnapshots") {
+      def hosts(input: String): Either[String, (Boolean, Boolean)] =
+        RepositoryParser.repository(input).map {
+          case m: MavenRepository => (m.releases, m.snapshots)
+          case other              => sys.error(s"Expected a Maven repository, got $other")
+        }
+      test("releasesOnly") {
+        for (input <- Seq("central", "gcs", "gcs-eu", "gcs-asia"))
+          assert(hosts(input) == Right((true, false)))
+      }
+      test("snapshotsOnly") {
+        assert(hosts("central:maven-snapshots") == Right((false, true)))
+        assert(
+          RepositoryParser.repository("central:maven-snapshots") ==
+            Right(Repositories.centralMavenSnapshots)
+        )
+        assert(
+          Repositories.centralRepository("maven-snapshots") == Repositories.centralMavenSnapshots
+        )
+      }
+      test("both") {
+        val inputs = Seq(
+          "central:foo",
+          "https://repo1.maven.org/maven2",
+          "https://repo.example.com/maven2"
+        )
+        for (input <- inputs)
+          assert(hosts(input) == Right((true, true)))
       }
     }
   }

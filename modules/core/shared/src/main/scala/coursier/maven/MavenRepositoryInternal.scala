@@ -29,7 +29,9 @@ private[coursier] class MavenRepositoryInternal(
   root: String,
   authentication: Option[Authentication],
   changing: Option[Boolean],
-  checkModule: Boolean
+  checkModule: Boolean,
+  releases: Boolean,
+  snapshots: Boolean
 ) {
   import Repository._
   import MavenRepositoryInternal._
@@ -172,6 +174,46 @@ private[coursier] class MavenRepositoryInternal(
 
   def tryListVersions(module: Module): Boolean = changing.forall(!_)
 
+  /** Whether this repository hosts `version`, according to its `releases` and `snapshots` settings
+    */
+  private def hosts(version: Version): Boolean =
+    if (isSnapshot(version)) snapshots else releases
+
+  private def versionKind(version: Version): String =
+    if (isSnapshot(version)) "snapshots" else "releases"
+
+  def hostsNothing: Boolean = !releases && !snapshots
+
+  def noVersions[F[_]](implicit F: Monad[F]): EitherT[F, String, (Versions, String)] =
+    EitherT(F.point(Left(s"$rootUrl hosts neither releases nor snapshots")))
+
+  /** `versions` without the versions this repository doesn't host, if any is left
+    *
+    * A latest hint for a version it doesn't host, or a release hint for one that isn't a hosted
+    * release, is replaced by the latest hosted version of that kind, or left empty if there's none,
+    * so that merged listings still see the latest version, and `latest.release` never gets a
+    * snapshot.
+    */
+  private def hostedVersions(versions: Versions): Option[Versions] = {
+    def hosted(version: Version): Option[Version] =
+      Some(version).filter(v => v.repr.nonEmpty && hosts(v))
+    val latest    = hosted(versions.latest0)
+    val release   = hosted(versions.release0).filter(!isSnapshot(_))
+    val available = versions.available0.filter(hosts)
+    if (available.isEmpty && latest.isEmpty && release.isEmpty) None
+    else {
+      val releases = available.filter(!isSnapshot(_))
+      val latestRelease =
+        latest.filter(!isSnapshot(_)).orElse(if (releases.isEmpty) None else Some(releases.max))
+      val release0 = release.orElse(latestRelease).getOrElse(Version(""))
+      val latest0 = latest
+        .orElse(Some(release0).filter(_.repr.nonEmpty))
+        .orElse(if (available.isEmpty) None else Some(available.max))
+        .getOrElse(Version(""))
+      Some(versions.copy(latest0 = latest0, release0 = release0, available0 = available))
+    }
+  }
+
   def postProcessProject(project: Project): Either[String, Project] =
     Right {
       Pom.addOptionalDependenciesInConfig(
@@ -200,9 +242,21 @@ private[coursier] class MavenRepositoryInternal(
       }
     }
 
-    if (tryListVersions(module))
-      viaMetadata.orElse(versionsFromListing(module, fetch))
-    else viaMetadata
+    def versions =
+      if (tryListVersions(module))
+        viaMetadata.orElse(versionsFromListing(module, fetch))
+      else viaMetadata
+
+    if (hostsNothing) noVersions
+    else if (releases && snapshots) versions
+    else
+      versions.flatMap {
+        case (versions0, url) =>
+          val res = hostedVersions(versions0)
+            .map((_, url))
+            .toRight(s"No versions found at $url that $rootUrl hosts")
+          EitherT(F.point(res))
+      }
   }
 
   private def snapshotVersioning[F[_]](
@@ -225,6 +279,21 @@ private[coursier] class MavenRepositoryInternal(
   }
 
   def find[F[_]](
+    module: Module,
+    version: Version,
+    fetch: Repository.Fetch[F]
+  )(implicit
+    F: Monad[F]
+  ): EitherT[F, String, Project] =
+    if (hosts(version))
+      findProject(module, version, fetch)
+    else
+      EitherT(F.point[Either[
+        String,
+        Project
+      ]](Left(s"$rootUrl doesn't host ${versionKind(version)}")))
+
+  private def findProject[F[_]](
     module: Module,
     version: Version,
     fetch: Repository.Fetch[F]

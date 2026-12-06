@@ -1,6 +1,7 @@
 package coursier.tests
 
-import coursier.core.{Module, ModuleName, Organization}
+import coursier.Repositories
+import coursier.core.{Module, ModuleName, Organization, Repository}
 import coursier.maven.{MavenRepository, SbtMavenRepository}
 import coursier.params.MavenMirror
 import utest._
@@ -48,6 +49,24 @@ object MavenMirrorTests extends TestSuite {
       assert(
         testUrl == "https://proxy.example.com/com/typesafe/sbt-mima-plugin_2.12_1.0/1.1.4/sbt-mima-plugin_2.12_1.0-1.1.4.pom"
       )
+    }
+
+    test("keepsReleasesAndSnapshots") {
+      val mirror = MavenMirror(Seq("*"), "https://proxy.example.com/")
+      def hosts(repo: Repository): (Boolean, Boolean) =
+        mirror.matches(repo) match {
+          case Some(m: MavenRepository) =>
+            assert(m.root == "https://proxy.example.com")
+            (m.releases, m.snapshots)
+          case Some(m: SbtMavenRepository) =>
+            assert(m.root == "https://proxy.example.com")
+            (m.releases, m.snapshots)
+          case other =>
+            sys.error(s"Expected a Maven repository, got $other")
+        }
+      assert(hosts(Repositories.central) == ((true, false)))
+      assert(hosts(Repositories.centralMavenSnapshots) == ((false, true)))
+      assert(hosts(SbtMavenRepository(Repositories.central)) == ((true, false)))
     }
   }
 }
