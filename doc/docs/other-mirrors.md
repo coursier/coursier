@@ -111,6 +111,39 @@ skipping that lookup; set it to `false` to ignore Maven settings altogether.
 
 Mirrors from the coursier configuration are checked before those from `settings.xml`.
 
+## Preferred Maven Central mirror
+
+`COURSIER_PREFER_CENTRAL_MIRROR` (or the `coursier.prefer-central-mirror` Java property) sets a
+mirror of Maven Central that is tried before Maven Central, rather than replacing it:
+
+```text
+export COURSIER_PREFER_CENTRAL_MIRROR=gcs
+```
+
+The value is a Maven repository: a URL, or a shorthand like `gcs`, `gcs-eu` or `gcs-asia` for
+Google's mirrors of Maven Central. Maven Central is kept right after the mirror, so that modules
+the mirror doesn't have, like those released shortly before, can still be found. This lowers the
+number of requests sent to Maven Central, which can rate-limit busy clients.
+
+Only module metadata (POM and Gradle module files) falls back to Maven Central. Artifacts, like
+JARs, are downloaded from the repository the metadata came from, without falling back. Version
+listings (`maven-metadata.xml`) are taken from the first repository that has them, except for
+`latest.integration`, so version ranges, `latest.release` and `latest.stable` can select older
+versions if the mirror lags behind.
+
+Coursier looks for module metadata in its cache under every repository before downloading it from
+any of them. A module whose metadata is already cached from Maven Central, like one cached before
+this variable was set, keeps using Maven Central, including for files of it that aren't cached
+yet, like another classifier.
+
+This mirror is checked after all the other mirrors, so that it doesn't apply if another mirror
+already replaces Maven Central. Credentials in its URL, like
+`https://user:password@nexus.example.com/maven2`, are passed to it. It is skipped if the
+repositories already list it, with the same credentials if it has some.
+
+Like the mirrors of Maven's `settings.xml`, it applies to resolutions (`Resolve` and `Fetch`, and
+the `cs` commands relying on them), not to the version listings of `Versions`, nor to completions.
+
 ## Legacy properties files
 
 Mirrors can also be declared in a `mirror.properties` file:
@@ -148,7 +181,9 @@ val resolve = Resolve()
 ```
 
 Use `.noMirrors` when a resolution must ignore both the default mirrors and mirror configuration
-files. `TreeMirror` provides the prefix-preserving behavior described above.
+files. `TreeMirror` provides the prefix-preserving behavior described above, and
+`MavenMirrorWithFallback` keeps the mirrored repositories after the mirror, like the preferred
+Maven Central mirror does.
 
 Mirrors can be read from a Maven settings file explicitly too, with
 `Resolve.mavenSettingsMirrors`, which accepts the path of a `settings.xml` file and returns
