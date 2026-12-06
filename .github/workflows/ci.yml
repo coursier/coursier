@@ -288,6 +288,38 @@ jobs:
     - run: .github/scripts/selective-tests.sh run -j1 "$JS_TESTS"
       shell: bash
 
+  scala-native-test:
+    runs-on: ${{ matrix.OS }}
+    name: ${{ matrix.OS }} Scala Native
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        OS: ["ubuntu-latest", "macos-15"]
+    env:
+      NATIVE_TESTS: "__:CsScalaNativeTests.testForked"
+      NATIVE_CLI: "cli.native.nativeLink"
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        submodules: true
+    - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
+      with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
+        cacheMode: read
+    # HTTP goes through libcurl on Linux and macOS (macOS ships it)
+    - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
+      if: runner.os == 'Linux'
+    # On pull requests, only the tasks affected by the changes run, see the script
+    - name: Snapshot test inputs at the base commit
+      run: .github/scripts/selective-tests.sh prepare "$NATIVE_TESTS" "$NATIVE_CLI"
+      env:
+        SELECTIVE_TESTS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    - run: .github/scripts/selective-tests.sh run "$NATIVE_TESTS"
+    - run: .github/scripts/selective-tests.sh run "$NATIVE_CLI"
+
   interface-test:
     needs: scala-versions
     runs-on: ubuntu-latest
@@ -527,6 +559,7 @@ jobs:
       - "test"
       - "jar-launcher-tests"
       - "js-test"
+      - "scala-native-test"
       - "interface-test"
       - "bin-compat"
       - "website-check"
