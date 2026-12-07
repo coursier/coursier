@@ -10,6 +10,9 @@ object SharedRepositoryParser {
   private val releasesOnlyPrefix  = "releases-only:"
   private val snapshotsOnlyPrefix = "snapshots-only:"
 
+  /** The releases-only: and snapshots-only: prefixes */
+  val releasesOrSnapshotsOnlyPrefixes: Seq[String] = Seq(releasesOnlyPrefix, snapshotsOnlyPrefix)
+
   /** Handles the releases-only: and snapshots-only: prefixes
     *
     * The repository after such a prefix is parsed with `parse`, and must be a Maven repository. The
@@ -41,6 +44,24 @@ object SharedRepositoryParser {
     else
       parse(input)
   }
+
+  /** The releases-only: or snapshots-only: prefix giving a Maven repository these settings
+    *
+    * Empty if it hosts both, or neither, which no prefix gives.
+    */
+  def releasesOrSnapshotsOnlyPrefix(releases: Boolean, snapshots: Boolean): String =
+    if (releases && !snapshots) releasesOnlyPrefix
+    else if (snapshots && !releases) snapshotsOnlyPrefix
+    else ""
+
+  /** Splits a repository string into its releases-only: or snapshots-only: prefix, or "", and the
+    * rest
+    */
+  def splitReleasesOrSnapshotsOnlyPrefix(input: String): (String, String) =
+    releasesOrSnapshotsOnlyPrefixes.find(input.startsWith) match {
+      case Some(prefix) => (prefix, input.stripPrefix(prefix))
+      case None         => ("", input)
+    }
 
   def repository(s: String): Either[String, Repository] =
     if (s == "central")
