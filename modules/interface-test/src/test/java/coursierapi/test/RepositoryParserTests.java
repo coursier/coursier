@@ -1,5 +1,6 @@
 package coursierapi.test;
 
+import coursierapi.MavenRepository;
 import coursierapi.Repository;
 import coursierapi.RepositoryParser;
 import coursierapi.error.RepositoryParsingError;
@@ -21,6 +22,25 @@ public class RepositoryParserTests {
     @Test(expected = IllegalArgumentException.class)
     public void singleInvalid() {
         RepositoryParser.repository("ivy:[unclosed");
+    }
+
+    @Test
+    public void releasesOrSnapshotsOnly() {
+        MavenRepository releasesOnly =
+                (MavenRepository) RepositoryParser.repository("releases-only:https://repo.example.com/maven2");
+        assertEquals("https://repo.example.com/maven2", releasesOnly.getBase());
+        assertTrue(releasesOnly.getReleases());
+        assertFalse(releasesOnly.getSnapshots());
+
+        MavenRepository snapshotsOnly =
+                (MavenRepository) RepositoryParser.repository("snapshots-only:https://repo.example.com/maven2");
+        assertFalse(snapshotsOnly.getReleases());
+        assertTrue(snapshotsOnly.getSnapshots());
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void releasesOnlyIvy() {
+        RepositoryParser.repository("releases-only:ivy2Local");
     }
 
     @Test

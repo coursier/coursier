@@ -49,6 +49,43 @@ object PlatformRepositoryParserTests extends TestSuite {
       ).copy(authentication = Some(Authentication("aws"))))
       assert(res == expectedRes)
     }
+
+    test("releases-only: and snapshots-only:") {
+      test("Maven Central") {
+        val res = RepositoryParser.repository("releases-only:https://repo1.maven.org/maven2")
+        assert(res == Right(Repositories.central))
+      }
+
+      test("m2Local") {
+        val maven2Local = LocalRepositories.Dangerous.maven2Local
+        assert(
+          RepositoryParser.repository("releases-only:m2Local") ==
+            Right(maven2Local.copy(snapshots = false))
+        )
+        assert(
+          RepositoryParser.repository("snapshots-only:m2local") ==
+            Right(maven2Local.copy(releases = false))
+        )
+      }
+
+      test("credentials") {
+        val res = RepositoryParser.repository(
+          "snapshots-only:https://aws:pass@domain.d.codeartifact.us-east-1.amazonaws.com/maven/dir"
+        )
+        val expectedRes = Right(MavenRepository(
+          "https://domain.d.codeartifact.us-east-1.amazonaws.com/maven/dir"
+        ).copy(authentication = Some(Authentication("aws", "pass")), releases = false))
+        assert(res == expectedRes)
+      }
+
+      test("Ivy repositories") {
+        for (input <- Seq("ivy2Local", "ivy2local", "ivy2Cache"))
+          assert(
+            RepositoryParser.repository(s"releases-only:$input") ==
+              Left("Only Maven repositories can be releases-only or snapshots-only")
+          )
+      }
+    }
   }
 
 }

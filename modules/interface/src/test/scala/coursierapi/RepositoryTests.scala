@@ -115,6 +115,30 @@ object RepositoryTests extends TestSuite {
         }
       }
 
+      test("releasesOrSnapshotsOnlyPrefixes") {
+        val inputs = Seq(
+          "releases-only:https://repo.example.com/maven2",
+          "snapshots-only:https://repo.example.com/maven2",
+          "releases-only:google"
+        )
+        for (input <- inputs) {
+          val parsed   = ApiHelper.repository(RepositoryParser.repository(input))
+          val expected = coursier.parse.RepositoryParser.repository(input).toOption.get
+          assert(parsed == expected)
+        }
+        val releasesOnly = RepositoryParser.repository(inputs.head)
+        assert(
+          releasesOnly == MavenRepository.of("https://repo.example.com/maven2").withSnapshots(false)
+        )
+        val snapshotsOnly = RepositoryParser.repository(inputs(1))
+        assert(
+          snapshotsOnly == MavenRepository.of("https://repo.example.com/maven2").withReleases(false)
+        )
+        assertThrows[IllegalArgumentException] {
+          RepositoryParser.repository("releases-only:ivy2Local")
+        }
+      }
+
       test("ivy2Local") {
         val parsed   = ApiHelper.repository(RepositoryParser.repository("ivy2Local"))
         val expected = coursier.parse.RepositoryParser.repository("ivy2Local").toOption.get
