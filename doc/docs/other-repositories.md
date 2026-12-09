@@ -117,8 +117,11 @@ It doesn't need the `packages` permission to download public packages.
 Credentials for `maven.pkg.github.com` can also be passed explicitly, like any other ones
 (GitHub ignores the user name):
 ```bash
-$ export COURSIER_CREDENTIALS="maven.pkg.github.com x:$MY_TOKEN"
+$ export COURSIER_CREDENTIALS="maven.pkg.github.com[transparent=true] x:$MY_TOKEN"
 ```
+With `transparent=true`, the downloaded files go at the same place in the cache as
+those downloaded with the token from `GITHUB_TOKEN` or `GH_TOKEN`, rather than under a
+directory with the user name (see [Cache paths](other-credentials.md#cache-paths)).
 
 ### Maven repositories
 

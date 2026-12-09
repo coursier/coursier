@@ -8,7 +8,9 @@ package coursier.credentials
   * `packages` permission). GitHub ignores the user name.
   *
   * These credentials only apply to `https://maven.pkg.github.com`, and are tried after all the
-  * other credentials, so that ones explicitly passed for that host take precedence.
+  * other credentials, so that ones explicitly passed for that host take precedence. They don't put
+  * their user name in cache paths, so that the downloaded files are found by later runs, whether
+  * they pass credentials or not.
   */
 final class GitHubTokenCredentials(val token: Password[String]) extends Credentials {
 
@@ -19,6 +21,8 @@ final class GitHubTokenCredentials(val token: Password[String]) extends Credenti
         usernameOpt = Some(GitHubTokenCredentials.user),
         passwordOpt = Some(token)
       )
+        // so that the files land at the same place in the cache whichever credentials were used
+        .copy(transparent = true)
     )
 
   override def isFallback: Boolean = true
@@ -37,10 +41,7 @@ object GitHubTokenCredentials {
   /** The only origin these credentials are sent to */
   val origin = "https://maven.pkg.github.com"
 
-  /** User name sent along the token, that GitHub ignores
-    *
-    * It ends up in the cache paths of the downloaded files, so it's better not to change it.
-    */
+  /** User name sent along the token, that GitHub ignores (it doesn't go in cache paths) */
   val user = "token"
 
   def apply(token: String): GitHubTokenCredentials =

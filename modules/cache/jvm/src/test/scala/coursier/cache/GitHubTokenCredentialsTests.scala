@@ -58,6 +58,9 @@ object GitHubTokenCredentialsTests extends TestSuite {
       assert(!c.autoMatches("https://github.com/coursier/coursier", None))
       assert(!c.autoMatches("https://maven.pkg.github.com:8443/coursier/coursier/foo", None))
       assert(c.authentication.passOnRedirect == false)
+      // no user name in cache paths
+      assert(c.transparent)
+      assert(c.authentication.cachePathUserOpt.isEmpty)
     }
 
     test("used when nothing else matches") {

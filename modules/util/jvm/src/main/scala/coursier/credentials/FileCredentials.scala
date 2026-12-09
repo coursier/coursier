@@ -67,13 +67,16 @@ object FileCredentials {
         .fold(DirectCredentials.defaultHttpsOnly)(_.toBoolean)
       val passOnRedirect = Option(props.getProperty(s"$prefix.pass-on-redirect"))
         .fold(false)(_.toBoolean)
+      val transparent = Option(props.getProperty(s"$prefix.transparent"))
+        .fold(DirectCredentials.defaultTransparent)(_.toBoolean)
 
       DirectCredentials(host, user, password)
         .copy(
           realm = realmOpt,
           matchHost = matchHost,
           httpsOnly = httpsOnly,
-          passOnRedirect = passOnRedirect
+          passOnRedirect = passOnRedirect,
+          transparent = transparent
         )
     }
   }
