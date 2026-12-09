@@ -56,6 +56,20 @@ object Repositories extends SharedRepositories {
   def centralGcsAsia: MavenRepository =
     MavenRepository("https://maven-central-asia.storage-download.googleapis.com/maven2")
 
+  /** A GitHub Packages Maven repository, `https://maven.pkg.github.com/$owner/$repo`
+    *
+    * Downloading from it requires credentials, even for public packages: any GitHub token works for
+    * public ones, passed like other credentials for `maven.pkg.github.com`. The repository part of
+    * the URL is required, but doesn't restrict what can be read: all the packages of `owner` are
+    * available from any of its repositories.
+    */
+  def github(owner: String, repo: String): MavenRepository =
+    MavenRepository(s"https://maven.pkg.github.com/$owner/$repo")
+
+  /** A GitHub Packages Maven repository, from an `owner/repo` string, see `github(owner, repo)` */
+  def github(id: String): MavenRepository =
+    MavenRepository(s"https://maven.pkg.github.com/${id.stripSuffix("/")}")
+
   def apache(id: String): MavenRepository =
     MavenRepository(s"https://repository.apache.org/content/repositories/$id")
 }
