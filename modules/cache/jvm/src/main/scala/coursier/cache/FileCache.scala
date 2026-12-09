@@ -314,14 +314,20 @@ import scala.util.control.NonFatal
 
     EitherT {
       S.schedule(pool) {
-        check(recomputeDigest = false) match {
-          case Left(_: ArtifactError.WrongChecksum) =>
-            // The persisted digest of the file can be stale, if another thread or process
-            // replaced the file (an update of a changing artifact) while it was being computed,
-            // and the checksum file may have been updated in the meantime. Check again from
-            // scratch before deeming the file corrupt, which gets it deleted.
-            check(recomputeDigest = true)
-          case other => other
+        try
+          check(recomputeDigest = false) match {
+            case Left(_: ArtifactError.WrongChecksum) =>
+              // The persisted digest of the file can be stale, if another thread or process
+              // replaced the file (an update of a changing artifact) while it was being computed,
+              // and the checksum file may have been updated in the meantime. Check again from
+              // scratch before deeming the file corrupt, which gets it deleted.
+              check(recomputeDigest = true)
+            case other => other
+          }
+        catch {
+          case _: NoSuchFileException =>
+            // another thread or process removed the file or its checksum file in the meantime
+            Left(new ArtifactError.ConcurrentlyModified(localFile0.getPath))
         }
       }
     }
@@ -452,9 +458,11 @@ import scala.util.control.NonFatal
           EitherT {
             S.schedule[Either[ArtifactError, Unit]](pool) {
               assert(foundBadFileInCache)
+              // clear the persisted digest first, so that threads validating the file in the
+              // meantime don't find a digest for a file that's not there anymore
+              clearAuxiliaryFiles(badFile)
               badFile.delete()
               badChecksumFile.delete()
-              clearAuxiliaryFiles(badFile)
               logger.removedCorruptFile(artifact.url, Some(err.describe))
               Right(())
             }
@@ -462,6 +470,11 @@ import scala.util.control.NonFatal
             filePerPolicy0(artifact, policy, retry - 1, ttl)
           }
       case err: ArtifactError.ChecksumNotFound =>
+        if (retry <= 0)
+          EitherT(S.point(Left(err)))
+        else
+          filePerPolicy0(artifact, policy, retry - 1, ttl)
+      case err: ArtifactError.ConcurrentlyModified =>
         if (retry <= 0)
           EitherT(S.point(Left(err)))
         else

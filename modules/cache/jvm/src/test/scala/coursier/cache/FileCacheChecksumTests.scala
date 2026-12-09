@@ -192,6 +192,64 @@ object FileCacheChecksumTests extends TestSuite {
       }
     }
 
+    test("a file removed while its checksum is checked") {
+
+      def removeOnSumFound(ctx: Ctx): CacheLogger =
+        new CacheLogger {
+          val removed = new AtomicInteger
+          override def foundLocally(url: String): Unit =
+            // What another thread or process that found a stale copy of the file does, right
+            // between our download of the checksum, and our check of it
+            if (url.endsWith(".sha1") && removed.getAndIncrement() == 0) {
+              ctx.cache.localFile(ctx.url).delete()
+              ctx.auxiliaryFile("sha1.computed").delete()
+            }
+        }
+
+      test("is reported as such by validateChecksum") {
+        withSetup { ctx =>
+          assert(ctx.run().isRight)
+          ctx.cache.localFile(ctx.url).delete()
+          ctx.auxiliaryFile("sha1.computed").delete()
+
+          val res = ctx.cache
+            .validateChecksum(ctx.artifact, "SHA-1").run
+            .unsafeRun(wrapExceptions = true)(ctx.cache.ec)
+          res match {
+            case Left(err: ArtifactError.ConcurrentlyModified) =>
+              assert(err.file == ctx.cache.localFile(ctx.url).getPath)
+            case other => sys.error(s"Expected a concurrently-modified error, got $other")
+          }
+        }
+      }
+
+      test("is downloaded again") {
+        withSetup { ctx0 =>
+          assert(ctx0.run().isRight)
+
+          val ctx = ctx0.withCache(_.copy(retry = 1, logger = removeOnSumFound(ctx0)))
+          val res = ctx.run()
+          val f   = res.fold(e => throw new Exception(e.describe), identity)
+          assert(os.read(os.Path(f)) == goodContent)
+
+          assert(ctx.jarGets == 2)
+        }
+      }
+
+      test("fails once the retries are exhausted") {
+        withSetup { ctx0 =>
+          assert(ctx0.run().isRight)
+
+          val ctx = ctx0.withCache(_.copy(retry = 0, logger = removeOnSumFound(ctx0)))
+          ctx.run() match {
+            case Left(_: ArtifactError.ConcurrentlyModified) =>
+            case other => sys.error(s"Expected a concurrently-modified error, got $other")
+          }
+          assert(ctx.jarGets == 1)
+        }
+      }
+    }
+
     test("a wrong checksum surfaces once the retries are exhausted") {
 
       def check(retry: Int, expectedAttempts: Int, expectedRemovals: Int): Unit =
@@ -273,9 +331,9 @@ object FileCacheChecksumTests extends TestSuite {
 
       test("fails, and is not retried") {
 
-        // The retry loop in `filePerPolicy0` only covers `WrongChecksum` and `ChecksumNotFound`.
-        // A checksum file that fails to download never reaches either: `download` reports it as a
-        // `ChecksumErrors`, which is returned as is.
+        // The retry loop in `filePerPolicy0` only covers `WrongChecksum`, `ChecksumNotFound` and
+        // `ConcurrentlyModified`. A checksum file that fails to download never reaches any of
+        // them: `download` reports it as a `ChecksumErrors`, which is returned as is.
 
         withSetup { ctx0 =>
 

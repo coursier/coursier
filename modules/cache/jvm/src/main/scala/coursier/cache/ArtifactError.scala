@@ -276,4 +276,18 @@ object ArtifactError {
   )
   // format: on
 
+  /** A file of the cache went away while its checksum was being checked
+    *
+    * Another thread or process removed or replaced it in the meantime, like when several of them
+    * update the same changing artifact (the `maven-metadata.xml` of a snapshot, say) at the same
+    * time, and one of them finds a stale copy, deletes it, and downloads it again. Getting the file
+    * again is enough to recover from that.
+    */
+  // format: off
+  final class ConcurrentlyModified(val file: String) extends Recoverable(
+    "file modified concurrently",
+    file
+  )
+  // format: on
+
 }
