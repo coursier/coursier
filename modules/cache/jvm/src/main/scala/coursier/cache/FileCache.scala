@@ -276,40 +276,52 @@ import scala.util.control.NonFatal
       localFile(sumUrl, artifact.authentication.flatMap(_.userOpt))
     }
 
+    def check(recomputeDigest: Boolean): Either[ArtifactError, Unit] =
+      (headerSumFile ++ downloadedSumFile.toSeq).find(_.exists()) match {
+        case Some(sumFile) =>
+          val sumOpt = CacheChecksum.parseRawChecksum(readAllBytes(sumFile.toPath))
+
+          sumOpt match {
+            case None =>
+              Left(new ArtifactError.ChecksumFormatError(sumType, sumFile.getPath))
+
+            case Some(sum) =>
+              val calculatedSum: BigInteger =
+                FileCache.persistedDigest(
+                  location,
+                  sumType,
+                  localFile0,
+                  retry0,
+                  recompute = recomputeDigest
+                )
+
+              if (sum == calculatedSum)
+                Right(())
+              else
+                Left(new ArtifactError.WrongChecksum(
+                  sumType,
+                  calculatedSum.toString(16),
+                  sum.toString(16),
+                  localFile0.getPath,
+                  sumFile.getPath
+                ))
+          }
+
+        case None =>
+          val err = new ArtifactError.ChecksumNotFound(sumType, localFile0.getPath)
+          Left(err): Either[ArtifactError, Unit]
+      }
+
     EitherT {
       S.schedule(pool) {
-        (headerSumFile ++ downloadedSumFile.toSeq).find(_.exists()) match {
-          case Some(sumFile) =>
-            val sumOpt = CacheChecksum.parseRawChecksum(readAllBytes(sumFile.toPath))
-
-            sumOpt match {
-              case None =>
-                Left(new ArtifactError.ChecksumFormatError(sumType, sumFile.getPath))
-
-              case Some(sum) =>
-                val calculatedSum: BigInteger =
-                  FileCache.persistedDigest(
-                    location,
-                    sumType,
-                    localFile0,
-                    retry0
-                  )
-
-                if (sum == calculatedSum)
-                  Right(())
-                else
-                  Left(new ArtifactError.WrongChecksum(
-                    sumType,
-                    calculatedSum.toString(16),
-                    sum.toString(16),
-                    localFile0.getPath,
-                    sumFile.getPath
-                  ))
-            }
-
-          case None =>
-            val err = new ArtifactError.ChecksumNotFound(sumType, localFile0.getPath)
-            Left(err): Either[ArtifactError, Unit]
+        check(recomputeDigest = false) match {
+          case Left(_: ArtifactError.WrongChecksum) =>
+            // The persisted digest of the file can be stale, if another thread or process
+            // replaced the file (an update of a changing artifact) while it was being computed,
+            // and the checksum file may have been updated in the meantime. Check again from
+            // scratch before deeming the file corrupt, which gets it deleted.
+            check(recomputeDigest = true)
+          case other => other
         }
       }
     }
@@ -740,12 +752,17 @@ object FileCache extends FileCachePlatformCompanion {
   def create[F[_]]()(implicit S: Sync[F] = Task.sync): FileCache[F] =
     FileCache(CacheDefaults.location)(S)
 
-  /* Store computed cache in a file so we don't have to recompute them over and over. */
+  /** Store computed cache in a file so we don't have to recompute them over and over.
+    *
+    * With `recompute = true`, any digest persisted earlier is ignored: the digest is computed
+    * again, and replaces the persisted one.
+    */
   private def persistedDigest(
     location: File,
     sumType: String,
     localFile: File,
-    retry: Retry
+    retry: Retry,
+    recompute: Boolean = false
   ): BigInteger = {
     // only store computed files within coursier cache folder
     val isInCache: Boolean = {
@@ -760,22 +777,33 @@ object FileCache extends FileCachePlatformCompanion {
         val cacheFile     = auxiliaryFile(localFile, sumType + ".computed")
         val cacheFilePath = cacheFile.toPath
 
-        try
-          retry.retry {
-            Files.readAllBytes(cacheFilePath)
-          } {
-            case _: AccessDeniedException if Properties.isWin =>
-          }
-        catch {
-          case _: NoSuchFileException =>
-            val bytes: Array[Byte] = computeDigest(sumType, localFile, retry)
+        def computeAndPersist(): Array[Byte] = {
+          val bytes: Array[Byte] = computeDigest(sumType, localFile, retry)
 
-            // Atomically write file by using a temp file in the same directory
-            val tmpFile =
-              File.createTempFile(cacheFile.getName, ".tmp", cacheFile.getParentFile).toPath
-            try {
-              Files.write(tmpFile, bytes)
+          // Atomically write file by using a temp file in the same directory
+          val tmpFile =
+            File.createTempFile(cacheFile.getName, ".tmp", cacheFile.getParentFile).toPath
+          try {
+            Files.write(tmpFile, bytes)
 
+            if (recompute)
+              try
+                retry.retry {
+                  Files.move(
+                    tmpFile,
+                    cacheFilePath,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                  )
+                } {
+                  case _: AccessDeniedException if Properties.isWin =>
+                }
+              catch {
+                // On Windows, the persisted digest can't be replaced while another process
+                // reads it. It's only a cache: the digest we just computed is still the right one.
+                case _: AccessDeniedException if Properties.isWin =>
+              }
+            else
               retry.retry {
                 try Files.move(tmpFile, cacheFilePath, StandardCopyOption.ATOMIC_MOVE)
                 catch {
@@ -789,11 +817,25 @@ object FileCache extends FileCachePlatformCompanion {
               } {
                 case _: AccessDeniedException if Properties.isWin =>
               }
-            }
-            finally Files.deleteIfExists(tmpFile)
+          }
+          finally Files.deleteIfExists(tmpFile)
 
-            bytes
+          bytes
         }
+
+        if (recompute)
+          computeAndPersist()
+        else
+          try
+            retry.retry {
+              Files.readAllBytes(cacheFilePath)
+            } {
+              case _: AccessDeniedException if Properties.isWin =>
+            }
+          catch {
+            case _: NoSuchFileException =>
+              computeAndPersist()
+          }
       }
 
     new BigInteger(1, digested)

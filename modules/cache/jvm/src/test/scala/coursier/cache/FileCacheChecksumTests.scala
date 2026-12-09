@@ -167,6 +167,31 @@ object FileCacheChecksumTests extends TestSuite {
       }
     }
 
+    test("a stale cached digest doesn't get a valid file deleted") {
+      withSetup { ctx =>
+
+        assert(ctx.run().isRight)
+
+        // What another thread or process can leave behind when it computes the digest of a file
+        // while the file is being replaced (an update of a changing artifact): the digest of
+        // the former content, next to the new one
+        val computed = os.Path(ctx.auxiliaryFile("sha1.computed"))
+        os.write.over(computed, new java.math.BigInteger(badSum, 16).toByteArray)
+
+        val res = ctx.cache
+          .validateChecksum(ctx.artifact, "SHA-1").run
+          .unsafeRun(wrapExceptions = true)(ctx.cache.ec)
+        assert(res == Right(()))
+
+        // the digest was computed again, and persisted
+        assert(new java.math.BigInteger(1, os.read.bytes(computed)).toString(16) == goodSum)
+
+        assert(ctx.run().isRight)
+        assert(ctx.jarGets == 1)
+        assert(ctx.logger.removedUrls.isEmpty)
+      }
+    }
+
     test("a wrong checksum surfaces once the retries are exhausted") {
 
       def check(retry: Int, expectedAttempts: Int, expectedRemovals: Int): Unit =

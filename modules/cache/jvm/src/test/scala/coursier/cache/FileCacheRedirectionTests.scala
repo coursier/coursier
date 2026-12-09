@@ -1410,7 +1410,7 @@ object FileCacheRedirectionTests extends TestSuite {
       }
     }
 
-    test("wrong stored digest should delete file in cache") {
+    test("wrong stored digest is computed again") {
       withTmpDir0 { dir =>
         val dummyFile    = TestUtil.copiedWithMetaTo(TestUtil.resourceFile("/data/foo.xml"), dir)
         val dummyFileUri = dummyFile.toUri.toASCIIString
@@ -1437,10 +1437,14 @@ object FileCacheRedirectionTests extends TestSuite {
         val Right(_)         = resolve.unsafeRun(wrapExceptions = true): @unchecked
         val computedSha1Path = FileCache.auxiliaryFile(dummyFile.toFile, "SHA-1" + ".computed")
 
+        val expectedDigest = Files.readAllBytes(computedSha1Path.toPath)
+
         Files.write(computedSha1Path.toPath, Array[Byte](1, 2, 3))
 
-        val Left(_: coursier.cache.ArtifactError.NotFound) =
-          resolve.unsafeRun(wrapExceptions = true): @unchecked
+        // the stale digest gets computed again, rather than the file deemed corrupt
+        val Right(_) = resolve.unsafeRun(wrapExceptions = true): @unchecked
+        assert(Files.exists(dummyFile))
+        assert(Files.readAllBytes(computedSha1Path.toPath).sameElements(expectedDigest))
       }
     }
 
