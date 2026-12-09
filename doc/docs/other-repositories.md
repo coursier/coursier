@@ -102,11 +102,22 @@ of the URL is required, but doesn't restrict what can be downloaded.
 
 GitHub requires credentials to download from these repositories, even for public packages.
 Any GitHub token works for public packages, whichever repository or organization it was
-created for. Pass one like any other [credentials](other-credentials.md), like
-```bash
-$ export COURSIER_CREDENTIALS="maven.pkg.github.com x:$GITHUB_TOKEN"
+created for. If the `GITHUB_TOKEN` or `GH_TOKEN` environment variable is set, coursier uses
+its value for `https://maven.pkg.github.com`, unless other [credentials](other-credentials.md)
+were passed for that host, which take precedence. The token isn't sent anywhere else.
+
+On GitHub Actions, the token of the job isn't put in the environment by default. Pass it like
+```yaml
+env:
+  GITHUB_TOKEN: ${{ github.token }}
 ```
-(GitHub ignores the user name.)
+It doesn't need the `packages` permission to download public packages.
+
+Credentials for `maven.pkg.github.com` can also be passed explicitly, like any other ones
+(GitHub ignores the user name):
+```bash
+$ export COURSIER_CREDENTIALS="maven.pkg.github.com x:$MY_TOKEN"
+```
 
 ### Maven repositories
 

@@ -59,9 +59,9 @@ object Repositories extends SharedRepositories {
   /** A GitHub Packages Maven repository, `https://maven.pkg.github.com/$owner/$repo`
     *
     * Downloading from it requires credentials, even for public packages: any GitHub token works for
-    * public ones, passed like other credentials for `maven.pkg.github.com`. The repository part of
-    * the URL is required, but doesn't restrict what can be read: all the packages of `owner` are
-    * available from any of its repositories.
+    * public ones, see `coursier.credentials.GitHubTokenCredentials`. The repository part of the URL
+    * is required, but doesn't restrict what can be read: all the packages of `owner` are available
+    * from any of its repositories.
     */
   def github(owner: String, repo: String): MavenRepository =
     MavenRepository(s"https://maven.pkg.github.com/$owner/$repo")

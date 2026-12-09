@@ -152,8 +152,11 @@ import scala.util.control.NonFatal
       case _: AccessDeniedException if Properties.isWin =>
     }
 
-  private lazy val allCredentials0 =
-    credentials.flatMap(_.get())
+  private lazy val allCredentials0 = {
+    // the first matching credentials are the ones used, so the fallback ones go last
+    val (fallback, main) = credentials.partition(_.isFallback)
+    (main ++ fallback).flatMap(_.get())
+  }
 
   def allCredentials: F[Seq[DirectCredentials]] =
     S.delay(allCredentials0)
