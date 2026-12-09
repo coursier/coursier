@@ -12,7 +12,7 @@ object Deps {
   def collectionCompat = mvn"org.scala-lang.modules::scala-collection-compat::2.14.0"
   def concurrentReferenceHashMap =
     mvn"io.github.alexarchambault:concurrent-reference-hash-map:1.1.0"
-  def dataClassVersion = "0.3.1"
+  def dataClassVersion = "0.3.2"
   def dataClass        = mvn"io.github.alexarchambault::data-class:$dataClassVersion"
   def dataClass3       = mvn"io.github.alexarchambault:data-class_3:$dataClassVersion"
   def dataClassPlugin =
