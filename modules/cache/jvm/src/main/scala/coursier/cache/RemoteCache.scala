@@ -258,7 +258,7 @@ import scala.util.Try
             val result = postToUrl[GetResponse](getUrl, body).flatMap { response =>
               response.error match {
                 case Some(err) =>
-                  Left(new ArtifactError.DownloadError(s"${err.`type`}: ${err.message}", None))
+                  Left(RemoteCache.artifactError(err))
                 case None =>
                   response.path match {
                     case Some(relativePath) =>
@@ -406,6 +406,23 @@ import scala.util.Try
 }
 
 object RemoteCache {
+
+  /** The [[ArtifactError]] corresponding to an error returned by a cache server
+    *
+    * Errors whose type callers act upon keep it: `Artifacts` skips optional artifacts (like sources
+    * JARs) that are not found or forbidden, and prebuilt launcher look-ups treat not found errors
+    * as "no prebuilt launcher". Other errors become download errors, with their original type in
+    * their message.
+    */
+  private[cache] def artifactError(err: SerializedArtifactError): ArtifactError =
+    err.`type` match {
+      case "not found" => new ArtifactError.NotFound(err.message)
+      case "forbidden" => new ArtifactError.Forbidden(err.message)
+      case "file in cache not found or too old" =>
+        new ArtifactError.FileTooOldOrNotFound(err.message)
+      case "changing artifact found" => new ArtifactError.ForbiddenChangingArtifact(err.message)
+      case _ => new ArtifactError.DownloadError(s"${err.`type`}: ${err.message}", None)
+    }
 
   /** The [[RemoteCache]] a [[FileCache]] defers to, given the default cache
     *
