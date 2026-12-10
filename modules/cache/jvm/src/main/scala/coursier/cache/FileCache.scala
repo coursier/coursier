@@ -152,8 +152,11 @@ import scala.util.control.NonFatal
       case _: AccessDeniedException if Properties.isWin =>
     }
 
-  private lazy val allCredentials0 =
-    credentials.flatMap(_.get())
+  private lazy val allCredentials0 = {
+    // the first matching credentials are the ones used, so the fallback ones go last
+    val (fallback, main) = credentials.partition(_.isFallback)
+    (main ++ fallback).flatMap(_.get())
+  }
 
   def allCredentials: F[Seq[DirectCredentials]] =
     S.delay(allCredentials0)
@@ -269,11 +272,11 @@ import scala.util.control.NonFatal
     sumType: String
   ): EitherT[F, ArtifactError, Unit] = {
 
-    val localFile0 = localFile(artifact.url, artifact.authentication.flatMap(_.userOpt))
+    val localFile0 = localFile(artifact.url, artifact.authentication.flatMap(_.cachePathUserOpt))
 
     val headerSumFile = Seq(auxiliaryFile(localFile0, sumType))
     val downloadedSumFile = artifact.checksumUrls.get(sumType).map { sumUrl =>
-      localFile(sumUrl, artifact.authentication.flatMap(_.userOpt))
+      localFile(sumUrl, artifact.authentication.flatMap(_.cachePathUserOpt))
     }
 
     EitherT {
@@ -332,7 +335,7 @@ import scala.util.control.NonFatal
       FileCache.localFile0(
         artifact0.url,
         location,
-        artifact0.authentication.flatMap(_.userOpt),
+        artifact0.authentication.flatMap(_.cachePathUserOpt),
         localArtifactsShouldBeCached
       )
     }
@@ -427,7 +430,7 @@ import scala.util.control.NonFatal
         validateChecksum(artifact, c).map(_ => f)
     }.leftFlatMap {
       case err: ArtifactError.WrongChecksum =>
-        val badFile         = localFile(artifact.url, artifact.authentication.flatMap(_.userOpt))
+        val badFile = localFile(artifact.url, artifact.authentication.flatMap(_.cachePathUserOpt))
         val badChecksumFile = new File(err.sumFile)
         val foundBadFileInCache = {
           val location0 = location.getCanonicalPath.stripSuffix(File.separator) + File.separator

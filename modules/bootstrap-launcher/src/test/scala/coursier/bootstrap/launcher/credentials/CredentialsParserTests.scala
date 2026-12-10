@@ -83,6 +83,31 @@ object CredentialsParserTests extends TestSuite {
       }
     }
 
+    test("options") {
+      test("applied") {
+        val res = CredentialsParser.parse(
+          "http://artifacts.foo.com:8081(tha realm)[auto=false, pass-on-redirect=true] alex:my-pass"
+        ).asScala
+        val expectedRes = Some(
+          new DirectCredentials("http://artifacts.foo.com:8081", "alex", "my-pass")
+            .withRealm("tha realm")
+            .withMatchHost(false)
+            .withPassOnRedirect(true)
+        )
+        assert(res == expectedRes)
+      }
+      test("transparent accepted") {
+        val res = CredentialsParser.parse(
+          "maven.pkg.github.com[transparent=true] x:tok"
+        ).asScala
+        assert(res == Some(new DirectCredentials("maven.pkg.github.com", "x", "tok")))
+      }
+      test("unknown option") {
+        val res = CredentialsParser.parse("artifacts.foo.com[foo=true] alex:my-pass").asScala
+        assert(res.isEmpty)
+      }
+    }
+
   }
 
 }

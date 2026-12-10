@@ -5,6 +5,13 @@ import java.io.File
 abstract class Credentials extends Serializable {
   // calling this may incur I/O
   def get(): Seq[DirectCredentials]
+
+  /** Whether these credentials are only tried after all the non-fallback ones
+    *
+    * Used for credentials that coursier picks by itself from the environment, like
+    * [[GitHubTokenCredentials]], so that ones explicitly passed take precedence.
+    */
+  def isFallback: Boolean = false
 }
 
 object Credentials {
