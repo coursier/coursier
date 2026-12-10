@@ -12,8 +12,9 @@ import coursier.cache.Cache
 import coursier.cache.internal.FileUtil
 import coursier.core.{Dependency, Repository}
 import coursier.install.Codecs.{rawJsonObject, rawJsonObjectMap}
+import coursier.internal.SharedRepositoryParser
 import coursier.ivy.IvyRepository
-import coursier.maven.MavenRepositoryLike
+import coursier.maven.{MavenRepository, MavenRepositoryLike, SbtMavenRepository}
 import coursier.parse.RawJson
 import coursier.util.{Artifact, Task}
 import coursier.util.StringInterpolators._
@@ -394,8 +395,12 @@ object Channels {
 
   private def repositoriesRepr(repositories: Seq[Repository]): Seq[String] =
     repositories.toList.flatMap {
-      case m: MavenRepositoryLike =>
+      case m: MavenRepository =>
         // FIXME This discards authentication, …
+        mavenRepositoryRepr(m.root, m.releases, m.snapshots)
+      case m: SbtMavenRepository =>
+        mavenRepositoryRepr(m.root, m.releases, m.snapshots)
+      case m: MavenRepositoryLike =>
         List(m.root)
       case i: IvyRepository =>
         // FIXME This discards authentication, metadataPattern, …
@@ -404,6 +409,17 @@ object Channels {
         // ???
         Nil
     }
+
+  // A repository hosting neither releases nor snapshots is left out, as it doesn't change anything
+  private def mavenRepositoryRepr(
+    root: String,
+    releases: Boolean,
+    snapshots: Boolean
+  ): List[String] =
+    if (releases || snapshots)
+      List(SharedRepositoryParser.releasesOrSnapshotsOnlyPrefix(releases, snapshots) + root)
+    else
+      Nil
 
   sealed abstract class ChannelsException(message: String, cause: Throwable = null)
       extends Exception(message, cause)

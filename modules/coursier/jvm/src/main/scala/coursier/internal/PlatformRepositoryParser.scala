@@ -15,6 +15,9 @@ abstract class PlatformRepositoryParser {
     repository(input, maybeFile = false)
 
   def repository(input: String, maybeFile: Boolean): Either[String, Repository] =
+    SharedRepositoryParser.withReleasesOrSnapshotsOnly(input)(repository0)
+
+  private def repository0(input: String): Either[String, Repository] =
     if (input == "ivy2local" || input == "ivy2Local")
       Right(LocalRepositories.ivy2Local)
     else if (input == "ivy2cache" || input == "ivy2Cache")

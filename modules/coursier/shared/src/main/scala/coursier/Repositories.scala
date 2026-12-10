@@ -4,12 +4,15 @@ import coursier.internal.SharedRepositories
 import coursier.ivy.IvyRepository
 
 object Repositories extends SharedRepositories {
+  // Maven Central only hosts releases, and its snapshot repository only snapshots
   def central: MavenRepository =
-    MavenRepository("https://repo1.maven.org/maven2")
+    MavenRepository("https://repo1.maven.org/maven2").copy(snapshots = false)
   def centralMavenSnapshots: MavenRepository =
-    centralRepository("maven-snapshots")
+    MavenRepository("https://central.sonatype.com/repository/maven-snapshots")
+      .copy(releases = false)
   def centralRepository(name: String): MavenRepository =
-    MavenRepository(s"https://central.sonatype.com/repository/$name")
+    if (name == "maven-snapshots") centralMavenSnapshots
+    else MavenRepository(s"https://central.sonatype.com/repository/$name")
   def sonatype(name: String): MavenRepository =
     MavenRepository(s"https://oss.sonatype.org/content/repositories/$name")
   def sonatypeS01(name: String): MavenRepository =
@@ -49,12 +52,16 @@ object Repositories extends SharedRepositories {
     MavenRepository("https://maven.google.com")
 
   // https://storage-download.googleapis.com/maven-central/index.html
+  // Mirrors of Maven Central, so they only host releases too
   def centralGcs: MavenRepository =
     MavenRepository("https://maven-central.storage-download.googleapis.com/maven2")
+      .copy(snapshots = false)
   def centralGcsEu: MavenRepository =
     MavenRepository("https://maven-central-eu.storage-download.googleapis.com/maven2")
+      .copy(snapshots = false)
   def centralGcsAsia: MavenRepository =
     MavenRepository("https://maven-central-asia.storage-download.googleapis.com/maven2")
+      .copy(snapshots = false)
 
   def apache(id: String): MavenRepository =
     MavenRepository(s"https://repository.apache.org/content/repositories/$id")

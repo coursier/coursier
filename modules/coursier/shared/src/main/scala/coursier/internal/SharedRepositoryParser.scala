@@ -7,6 +7,62 @@ import coursier.maven.MavenRepository
 
 object SharedRepositoryParser {
 
+  private val releasesOnlyPrefix  = "releases-only:"
+  private val snapshotsOnlyPrefix = "snapshots-only:"
+
+  /** The releases-only: and snapshots-only: prefixes */
+  val releasesOrSnapshotsOnlyPrefixes: Seq[String] = Seq(releasesOnlyPrefix, snapshotsOnlyPrefix)
+
+  /** Handles the releases-only: and snapshots-only: prefixes
+    *
+    * The repository after such a prefix is parsed with `parse`, and must be a Maven repository. The
+    * prefix sets both its releases and snapshots settings, whatever they were. Errors don't repeat
+    * the input, which may contain credentials.
+    */
+  def withReleasesOrSnapshotsOnly(input: String)(
+    parse: String => Either[String, Repository]
+  ): Either[String, Repository] = {
+    def only(prefix: String, releases: Boolean): Either[String, Repository] = {
+      val inner = input.stripPrefix(prefix)
+      if (inner.isEmpty)
+        Left(s"Expected a repository after $prefix")
+      else if (inner.startsWith(releasesOnlyPrefix) || inner.startsWith(snapshotsOnlyPrefix))
+        Left(s"Only one $releasesOnlyPrefix or $snapshotsOnlyPrefix prefix is allowed")
+      else
+        parse(inner).flatMap {
+          case m: MavenRepository =>
+            Right(m.copy(releases = releases, snapshots = !releases))
+          case _ =>
+            Left("Only Maven repositories can be releases-only or snapshots-only")
+        }
+    }
+
+    if (input.startsWith(releasesOnlyPrefix))
+      only(releasesOnlyPrefix, releases = true)
+    else if (input.startsWith(snapshotsOnlyPrefix))
+      only(snapshotsOnlyPrefix, releases = false)
+    else
+      parse(input)
+  }
+
+  /** The releases-only: or snapshots-only: prefix giving a Maven repository these settings
+    *
+    * Empty if it hosts both, or neither, which no prefix gives.
+    */
+  def releasesOrSnapshotsOnlyPrefix(releases: Boolean, snapshots: Boolean): String =
+    if (releases && !snapshots) releasesOnlyPrefix
+    else if (snapshots && !releases) snapshotsOnlyPrefix
+    else ""
+
+  /** Splits a repository string into its releases-only: or snapshots-only: prefix, or "", and the
+    * rest
+    */
+  def splitReleasesOrSnapshotsOnlyPrefix(input: String): (String, String) =
+    releasesOrSnapshotsOnlyPrefixes.find(input.startsWith) match {
+      case Some(prefix) => (prefix, input.stripPrefix(prefix))
+      case None         => ("", input)
+    }
+
   def repository(s: String): Either[String, Repository] =
     if (s == "central")
       Right(Repositories.central)

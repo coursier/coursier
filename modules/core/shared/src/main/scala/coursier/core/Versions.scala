@@ -67,10 +67,14 @@ import dataclass.data
   }
   private def latestReleaseCandidates(): Iterator[Version0] = {
 
-    val latestOpt  = Some(latest0).filter(_.repr.nonEmpty).filter(!_.repr.endsWith("SNAPSHOT"))
-    val releaseOpt = Some(release0).filter(_.repr.nonEmpty)
+    // leaves out timestamped snapshots too, and a snapshot as release, like from a directory listing
+    def isRelease(version: Version0): Boolean =
+      version.repr.nonEmpty && !SnapshotVersions.isSnapshot(version)
+
+    val latestOpt  = Some(latest0).filter(isRelease)
+    val releaseOpt = Some(release0).filter(isRelease)
     def latestFromAvailable = available0
-      .filter(!_.repr.endsWith("SNAPSHOT"))
+      .filter(isRelease)
       .filter(v => !releaseOpt.contains(v))
       .filter(v => !latestOpt.contains(v))
       .sorted
@@ -128,7 +132,7 @@ import dataclass.data
 
   def candidatesInInterval(itv: VersionInterval0)
     : Iterator[Version0] = {
-    val fromRelease = Some(release0).filter(itv.contains)
+    val fromRelease = Some(release0).filter(_.repr.nonEmpty).filter(itv.contains)
     def fromAvailable = available0
       .filter(itv.contains)
       .filter(v => !fromRelease.contains(v))

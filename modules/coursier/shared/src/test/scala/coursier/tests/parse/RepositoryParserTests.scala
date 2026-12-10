@@ -1,8 +1,9 @@
 package coursier.tests.parse
 
+import coursier.Repositories
 import coursier.core.Repository
 import coursier.ivy.IvyRepository
-import coursier.maven.MavenRepositoryLike
+import coursier.maven.{MavenRepository, MavenRepositoryLike}
 import coursier.parse._
 import utest._
 
@@ -123,6 +124,109 @@ object RepositoryParserTests extends TestSuite {
       test("foo") {
         val res = RepositoryParser.repository("central:foo")
         assert(res.exists(isMavenRepo))
+      }
+    }
+
+    test("releasesAndSnapshots") {
+      def hosts(input: String): Either[String, (Boolean, Boolean)] =
+        RepositoryParser.repository(input).map {
+          case m: MavenRepository => (m.releases, m.snapshots)
+          case other              => sys.error(s"Expected a Maven repository, got $other")
+        }
+      test("releasesOnly") {
+        for (input <- Seq("central", "gcs", "gcs-eu", "gcs-asia"))
+          assert(hosts(input) == Right((true, false)))
+      }
+      test("snapshotsOnly") {
+        assert(hosts("central:maven-snapshots") == Right((false, true)))
+        assert(
+          RepositoryParser.repository("central:maven-snapshots") ==
+            Right(Repositories.centralMavenSnapshots)
+        )
+        assert(
+          Repositories.centralRepository("maven-snapshots") == Repositories.centralMavenSnapshots
+        )
+      }
+      test("both") {
+        val inputs = Seq(
+          "central:foo",
+          "https://repo1.maven.org/maven2",
+          "https://repo.example.com/maven2"
+        )
+        for (input <- inputs)
+          assert(hosts(input) == Right((true, true)))
+      }
+      test("prefixes") {
+        test("url") {
+          val repo = MavenRepository("https://repo.example.com/maven2")
+          assert(
+            RepositoryParser.repository("releases-only:https://repo.example.com/maven2") ==
+              Right(repo.copy(snapshots = false))
+          )
+          assert(
+            RepositoryParser.repository("snapshots-only:https://repo.example.com/maven2") ==
+              Right(repo.copy(releases = false))
+          )
+        }
+        test("shortSyntax") {
+          assert(
+            RepositoryParser.repository("releases-only:google") ==
+              Right(Repositories.google.copy(snapshots = false))
+          )
+          assert(
+            RepositoryParser.repository("snapshots-only:sonatype:snapshots") ==
+              Right(Repositories.sonatype("snapshots").copy(releases = false))
+          )
+        }
+        test("overrideSettings") {
+          // The prefix sets both settings, whatever those of the repository after it
+          assert(hosts("releases-only:central") == Right((true, false)))
+          assert(hosts("snapshots-only:central") == Right((false, true)))
+          assert(hosts("releases-only:central:maven-snapshots") == Right((true, false)))
+          assert(hosts("snapshots-only:central:maven-snapshots") == Right((false, true)))
+        }
+        test("errors") {
+          test("empty") {
+            for (prefix <- Seq("releases-only:", "snapshots-only:"))
+              assert(
+                RepositoryParser.repository(prefix) == Left(s"Expected a repository after $prefix")
+              )
+          }
+          test("nested") {
+            val inputs = Seq(
+              "releases-only:releases-only:https://repo.example.com/maven2",
+              "releases-only:snapshots-only:https://repo.example.com/maven2",
+              "snapshots-only:releases-only:central"
+            )
+            for (input <- inputs)
+              assert(
+                RepositoryParser.repository(input) ==
+                  Left("Only one releases-only: or snapshots-only: prefix is allowed")
+              )
+          }
+          test("ivy") {
+            val inputs = Seq(
+              "ivy:https://repo.example.com/[organisation]/[module]/[revision]/[artifact].[ext]",
+              "sbt-plugin:releases"
+            )
+            for (inner <- inputs; prefix <- Seq("releases-only:", "snapshots-only:"))
+              assert(
+                RepositoryParser.repository(prefix + inner) ==
+                  Left("Only Maven repositories can be releases-only or snapshots-only")
+              )
+          }
+          test("noCredentials") {
+            // Errors are printed, so they shouldn't repeat passwords from the input
+            val inputs = Seq(
+              "releases-only:snapshots-only:https://user:secret@repo.example.com/maven2",
+              "releases-only:ivy:https://user:secret@repo.example.com/[organisation]/[module]/[revision]/[artifact].[ext]"
+            )
+            for (input <- inputs) {
+              val res = RepositoryParser.repository(input)
+              assert(res.fold(err => !err.contains("secret"), _ => false))
+            }
+          }
+        }
       }
     }
   }
