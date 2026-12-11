@@ -12,6 +12,7 @@ import coursier.core.{
   Publication,
   Repository,
   SnapshotVersioning,
+  SnapshotVersions,
   Type,
   VariantPublication,
   Versions
@@ -651,7 +652,7 @@ private[coursier] class MavenRepositoryInternal(
 }
 
 private[coursier] object MavenRepositoryInternal {
-  val SnapshotTimestamp = "(.*-)?[0-9]{8}\\.[0-9]{6}-[0-9]+".r
+  val SnapshotTimestamp = SnapshotVersions.Timestamp
 
   // Parsing a POM is a pure function of its content, and the same content is routinely
   // parsed several times in a same JVM (parent POMs and BOMs in particular). Softly
@@ -721,7 +722,7 @@ private[coursier] object MavenRepositoryInternal {
   }
 
   def isSnapshot(version: Version): Boolean =
-    version.repr.endsWith("SNAPSHOT") || SnapshotTimestamp.pattern.matcher(version.repr).matches()
+    SnapshotVersions.isSnapshot(version)
 
   def toBaseVersion(version: Version): String =
     version.repr match {
