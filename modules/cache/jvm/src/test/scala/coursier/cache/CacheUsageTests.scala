@@ -11,6 +11,7 @@ import java.time.temporal.ChronoUnit
 import java.util.concurrent.TimeUnit
 
 import scala.concurrent.duration.Duration
+import scala.util.Properties
 
 object CacheUsageTests extends TestSuite {
 
@@ -96,7 +97,9 @@ object CacheUsageTests extends TestSuite {
       }
 
       test("a read-only directory doesn't make fetching fail") {
-        withCtx { ctx =>
+        // setWritable(false) has no effect on directories on Windows
+        if (Properties.isWin) "disabled"
+        else withCtx { ctx =>
           val dir = ctx.fetch("lib/1.0/lib-1.0.jar", t0)
           os.remove(ctx.marker(dir))
           dir.toIO.setWritable(false)
