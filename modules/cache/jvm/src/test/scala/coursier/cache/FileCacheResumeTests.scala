@@ -38,7 +38,9 @@ object FileCacheResumeTests extends TestSuite {
   private def layout(cache: FileCache[Task], url: String): Seq[(String, Long)] = {
     val dir = os.Path(cache.localFile(url).getParentFile)
     if (os.exists(dir))
-      os.list(dir).filter(os.isFile).map(p => (p.last, os.size(p))).sortBy(_._1)
+      os.list(dir).filter(os.isFile).filter(_.last != CacheUsage.markerName).map(p =>
+        (p.last, os.size(p))
+      ).sortBy(_._1)
     else
       Nil
   }

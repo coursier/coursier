@@ -93,7 +93,8 @@ object FileCacheChecksumTests extends TestSuite {
     /** Names of the files sitting next to the artifact in cache. */
     def layout: Seq[String] = {
       val dir = os.Path(cache.localFile(url).getParentFile)
-      if (os.exists(dir)) os.list(dir).filter(os.isFile).map(_.last).sorted
+      if (os.exists(dir))
+        os.list(dir).filter(os.isFile).map(_.last).filter(_ != CacheUsage.markerName).sorted
       else Nil
     }
 

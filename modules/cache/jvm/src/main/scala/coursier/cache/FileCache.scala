@@ -368,6 +368,14 @@ import scala.util.control.NonFatal
       .flatMap { a =>
         filePerPolicy0(a, policy, retry, ttl)
       }
+      .flatMap { f =>
+        EitherT[F, ArtifactError, File] {
+          S.delay {
+            CacheUsage.markUsed(location.toPath, f.toPath, clock.instant())
+            Right(f)
+          }
+        }
+      }
   }
 
   private def filePerPolicy0(
