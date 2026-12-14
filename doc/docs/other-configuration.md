@@ -50,11 +50,11 @@ property (for example `COURSIER_CACHE` and `coursier.cache`).
   cs -J-Dcoursier.ttl="5 min" resolve org.typelevel:cats-core_3:2.12.0
   ```
 
-- **Using coursier from sbt**: sbt shades coursier inside `lm-coursier`, so Java properties must be
-  prefixed with `lmcoursier.internal.shaded.` (for example
-  `-Dlmcoursier.internal.shaded.coursier.ttl="5 min"`). Environment variables are never shaded and
-  work the same everywhere. Tools that embed `coursier-interface` (such as Mill and Scala CLI) keep
-  coursier's `coursier.*` properties unshaded.
+- **Using coursier from sbt**: in versions of sbt's `lm-coursier` affected by a shading bug,
+  `coursier.*` Java properties end up prefixed with `lmcoursier.internal.shaded.` (for example
+  `-Dlmcoursier.internal.shaded.coursier.ttl="5 min"`). Prefer environment variables when possible,
+  as they are never affected by shading and work the same everywhere. Tools embedding
+  `coursier-interface` (such as Mill and Scala CLI) keep `coursier.*` properties unshaded.
 
 ## Precedence by area
 
