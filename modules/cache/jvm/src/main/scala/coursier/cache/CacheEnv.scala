@@ -8,7 +8,7 @@ import java.io.File
 import java.net.URI
 import java.nio.file.{Path, Paths}
 
-import scala.cli.config.{ConfigDb, Keys}
+import scala.cli.config.{ConfigDb, Keys, Secret}
 import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
 import scala.util.{Failure, Success, Try}
 
@@ -97,10 +97,23 @@ object CacheEnv {
       )
     )
 
-  /** Computes the default main cache location from the passed env var and Java property */
+  /** Computes the default cache server address from the passed env var and Java property */
   def defaultServerAddress(values: EnvValues): Option[String] =
-    values.prop.map(_.trim).filter(_.nonEmpty)
-      .orElse(values.env.map(_.trim).filter(_.nonEmpty))
+    values.env.map(_.trim).filter(_.nonEmpty)
+      .orElse(values.prop.map(_.trim).filter(_.nonEmpty))
+
+  /** Computes the default cache server Basic auth from the passed env vars and Java properties */
+  def defaultServerBasicAuth(
+    userValues: EnvValues,
+    passwordValues: EnvValues
+  ): Option[Secret[String]] = {
+    val userOpt     = userValues.env.orElse(userValues.prop)
+    val passwordOpt = passwordValues.env.orElse(passwordValues.prop)
+    if (userOpt.isEmpty && passwordOpt.isEmpty)
+      None
+    else
+      Some(Secret((userOpt.toSeq ++ passwordOpt.toSeq).mkString(":")))
+  }
 
   private def isPropFile(s: String) =
     s.startsWith("/") || s.startsWith("file:")

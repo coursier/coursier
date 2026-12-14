@@ -41,11 +41,9 @@ A few details about these files:
 Most settings exist as both an `UPPER_CASE` environment variable and a `dot.separated` Java system
 property (for example `COURSIER_CACHE` and `coursier.cache`).
 
-- **Environment variables win over Java properties** whenever both are set, with two exceptions:
-  - For the remote cache server (`coursier.cache.server`, `coursier.cache.server.user`,
-    `coursier.cache.server.password`), the **Java property** wins over the environment variable.
-  - For Maven proxy lookup, `SetupProxy` checks both environment variables (`CS_MAVEN_HOME`,
-    `MAVEN_HOME`) before either Java property (`cs.maven.home`, `maven.home`).
+- **Environment variables win over Java properties** whenever both are set (the only wrinkle is
+  Maven proxy lookup, where `SetupProxy` checks both environment variables — `CS_MAVEN_HOME`, then
+  `MAVEN_HOME` — before either Java property — `cs.maven.home`, then `maven.home`).
 - **Passing Java properties to `cs`**: prefix them with `-J`, for example:
 
   ```text
@@ -213,9 +211,7 @@ variable, which takes precedence over the Java property, which falls back to the
 
 ### Cache behavior, downloads, retries, and debugging
 
-CLI options and API parameters take precedence over environment variables and Java properties (note
-the one exception for `coursier.cache.server*`, where the Java property wins over the environment
-variable).
+CLI options and API parameters take precedence over environment variables and Java properties.
 
 | Setting | Environment variable | Java property | Default | Notes |
 |---|---|---|---|---|
@@ -229,7 +225,7 @@ variable).
 | `User-Agent` header | — | `coursier.http.agent` | `Coursier/2.1 (+https://github.com/coursier)` | CLI: `--user-agent`; `CI` adds `ci`, CLI adds `cli` |
 | [Retries and rate limiting](other-retries.md) | `COURSIER_MAX_HTTP_RETRY_AFTER`, `COURSIER_MAX_THROTTLE_WAIT` | `coursier.exception-retry`, `coursier.max-http-retry-after`, `coursier.max-throttle-wait`, backoff & unreachable-host properties | See [Retries and rate limiting](other-retries.md) | `CI` raises rate-limit wait defaults; CLI: `--retry-count` |
 | Archive extraction / integrity limits | `COURSIER_ARCHIVE_MAX_SIZE`, `COURSIER_ARCHIVE_MAX_ENTRIES` | `coursier.archive.max-size`, `coursier.archive.max-entries` | `8G`, `1000000` | `0` disables; size accepts `K`, `M`, `G`, `T` |
-| Remote cache server | `COURSIER_CACHE_SERVER`, `COURSIER_CACHE_SERVER_USER`, `COURSIER_CACHE_SERVER_PASSWORD` | `coursier.cache.server`, `coursier.cache.server.user`, `coursier.cache.server.password` | (unset) | **Java property wins over env var** |
+| Remote cache server | `COURSIER_CACHE_SERVER`, `COURSIER_CACHE_SERVER_USER`, `COURSIER_CACHE_SERVER_PASSWORD` | `coursier.cache.server`, `coursier.cache.server.user`, `coursier.cache.server.password` | (unset) | — |
 | HTTP & auth debugging | `COURSIER_HTTP_DEBUG` | `coursier.http.debug` | off | `true` / `1` / `enable` / `enabled` logs requests on stderr |
 | Proxy setup debugging | — | `cs.proxy-setup.debug` | off | `true` logs `SetupProxy` actions on stderr |
 | Terminal progress & color | `COURSIER_PROGRESS`, `COURSIER_NO_TERM`, `CI`, `INSIDE_EMACS` | — | auto-detected | `COURSIER_PROGRESS` (`true`/`1`/`enable` or `false`/`0`/`disable`) overrides `COURSIER_NO_TERM`; `CI` and `INSIDE_EMACS` disable ANSI output |
