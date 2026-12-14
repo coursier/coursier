@@ -109,7 +109,9 @@ it usually does, doesn't hide the settings file of the user.
 `COURSIER_MAVEN_SETTINGS` (or `coursier.maven-settings`) points at a settings file directly,
 skipping that lookup; set it to `false` to ignore Maven settings altogether.
 
-Mirrors from the coursier configuration are checked before those from `settings.xml`.
+Mirrors from the coursier configuration are checked before those from `settings.xml`. See
+[Configuration](other-configuration.md#repository-mirrors) for the full precedence order across
+mirror sources and how to disable config files.
 
 ## Legacy properties files
 

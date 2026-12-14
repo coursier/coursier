@@ -45,6 +45,7 @@
       "java-api"
     ],
     "Other": [
+      "other-configuration",
       "other-retries",
       "other-repositories",
       "other-mirrors",

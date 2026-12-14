@@ -54,7 +54,9 @@ It looks for `settings.xml` in the following locations, in order:
 
 If the file is found, coursier reads any `<proxy>` entries whose `<active>`
 element is `true` (or absent) and configures the corresponding Java system
-properties automatically.
+properties automatically. See [Configuration](other-configuration.md#http-and-https-proxy) for how
+Java properties, Maven `settings.xml`, and the Scala CLI config file interact and how to disable
+reading them.
 
 Example `~/.m2/settings.xml`:
 ```xml
