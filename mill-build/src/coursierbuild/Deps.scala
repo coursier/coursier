@@ -22,7 +22,7 @@ object Deps {
   def diffUtils    = mvn"io.github.java-diff-utils:java-diff-utils:4.18"
   def dockerClient = mvn"com.spotify:docker-client:8.16.0"
   // Backs `shimScalaAsync` below; used directly by the `async-compat` module, for Scala.js
-  def dottyCpsAsync     = mvn"io.github.dotty-cps-async::dotty-cps-async::1.4.0"
+  def dottyCpsAsync     = mvn"io.github.dotty-cps-async::dotty-cps-async::1.4.1"
   def fastParse         = mvn"com.lihaoyi::fastparse::3.1.1"
   def http4sBlazeServer = mvn"org.http4s::http4s-blaze-server:0.23.18"
   def http4sDsl         = mvn"org.http4s::http4s-dsl:${Versions.http4s}"
@@ -116,7 +116,7 @@ object Deps {
   // plexus-archiver pulls it with the runtime scope, so only at run time: tests creating xz
   // archives need it at compile time, keep the version in sync with plexus-archiver's
   def xz      = mvn"org.tukaani:xz:1.13"
-  def zstdJni = mvn"com.github.luben:zstd-jni:1.6.0-1"
+  def zstdJni = mvn"com.github.luben:zstd-jni:1.6.0-2"
 
   /** The async/await implementation the test sources are written against.
     *
