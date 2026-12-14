@@ -115,7 +115,7 @@ object Deps {
   def versions = mvn"io.get-coursier::versions::0.7.0"
   // plexus-archiver pulls it with the runtime scope, so only at run time: tests creating xz
   // archives need it at compile time, keep the version in sync with plexus-archiver's
-  def xz      = mvn"org.tukaani:xz:1.12"
+  def xz      = mvn"org.tukaani:xz:1.13"
   def zstdJni = mvn"com.github.luben:zstd-jni:1.6.0-2"
 
   /** The async/await implementation the test sources are written against.
