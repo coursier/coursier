@@ -246,20 +246,28 @@ object Resolution {
               DependencyManagement.Key @unchecked,
               DependencyManagement.Values @unchecked
             ] =>
-          val valsArr  = entries.valsOnlyWithProperties
-          val keysArr  = entries.keysWithProperties
-          var acc      = im
-          var changed  = false
-          var hasEmpty = false
+          val valsArr = entries.valsOnlyWithProperties
+          val keysArr = entries.keysWithProperties
+          var acc     = im
+          var changed = false
+          var eh      = 0
 
           var i = 0
           while (i < valsArr.length) {
             val kv = valsArr(i)
             val v0 = withProperties(kv._2, properties)
             if (v0 != kv._2) {
-              changed = true
-              if (v0.isEmpty) hasEmpty = true
-              acc = acc.updated(kv._1, v0)
+              if (!changed) {
+                eh = overrides.entriesHash
+                changed = true
+              }
+              eh -= Overrides.entryHash(kv._1, kv._2)
+              if (v0.isEmpty)
+                acc = acc - kv._1
+              else {
+                eh += Overrides.entryHash(kv._1, v0)
+                acc = acc.updated(kv._1, v0)
+              }
             }
             i += 1
           }
@@ -279,14 +287,19 @@ object Resolution {
             }
 
             if (firstChangedIdx >= 0) {
-              changed = true
+              if (!changed) {
+                eh = overrides.entriesHash
+                changed = true
+              }
               // Substituting properties in a key can make it equal to another entry's key, and
               // only the first of the two ends up in the map (the other one merely fills its empty
               // fields, via `orElse`). Remove all key-property entries first so non-key-property
               // entries take precedence, then re-insert in deterministic `key.repr` order.
               i = 0
               while (i < keysArr.length) {
-                acc = acc - keysArr(i)._1
+                val kv = keysArr(i)
+                eh -= Overrides.entryHash(kv._1, kv._2)
+                acc = acc - kv._1
                 i += 1
               }
               i = 0
@@ -295,22 +308,27 @@ object Resolution {
                   if (i < firstChangedIdx) keysArr(i)
                   else if (i == firstChangedIdx) firstSubst
                   else withPropertiesEntry(keysArr(i), properties)
-                val merged = acc.getOrElse(k0, null) match {
-                  case null     => v0
-                  case existing => existing.orElse(v0)
+                val existing = acc.getOrElse(k0, null)
+                val merged =
+                  if (existing == null) v0
+                  else existing.orElse(v0)
+                if (existing != null)
+                  eh -= Overrides.entryHash(k0, existing)
+                if (merged.isEmpty) {
+                  if (existing != null)
+                    acc = acc - k0
                 }
-                if (merged.isEmpty) hasEmpty = true
-                acc = acc.updated(k0, merged)
+                else {
+                  eh += Overrides.entryHash(k0, merged)
+                  acc = acc.updated(k0, merged)
+                }
                 i += 1
               }
             }
           }
 
           if (!changed) overrides
-          else {
-            val finalMap = if (hasEmpty) acc.filter(!_._2.isEmpty) else acc
-            Overrides.make(finalMap, overrides.mayContainGlobal)
-          }
+          else Overrides.makeWithEntriesHash(acc, overrides.mayContainGlobal, eh)
 
         case _ =>
           overrides.mapMap(withProperties(_, properties))

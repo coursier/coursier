@@ -55,6 +55,8 @@ sealed abstract class Overrides extends Product with Serializable {
   def hasProperties: Boolean
   private[core] def propertyEntries: Overrides.PropertyEntries =
     Overrides.EmptyPropertyEntries
+  private[core] def entriesHash: Int =
+    Overrides.computeEntriesHash(map)
   private[coursier] def mayContainGlobal: Boolean
 
   /** Global version constraints entries, extracted once per instance
@@ -124,12 +126,28 @@ object Overrides {
     override val mayContainGlobal: Boolean = true
   ) extends Overrides {
 
-    override lazy val hashCode: Int = map.hashCode()
+    private var hasPrecomputedHash: Boolean = false
+    private var precomputedEntriesHash: Int = 0
+
+    private[Overrides] def withPrecomputedEntriesHash(eh: Int): this.type = {
+      precomputedEntriesHash = eh
+      hasPrecomputedHash = true
+      this
+    }
+
+    private[core] override lazy val entriesHash: Int =
+      if (hasPrecomputedHash) precomputedEntriesHash
+      else Overrides.computeEntriesHash(map)
+
+    override lazy val hashCode: Int =
+      Overrides.finalizeMapHash(entriesHash, map.size)
 
     override def equals(other: Any): Boolean =
       other match {
-        case that: Impl => (this eq that) || (hashCode == that.hashCode && map == that.map)
-        case _          => false
+        case that: Impl =>
+          (this eq that) ||
+          (map.size == that.map.size && hashCode == that.hashCode && map == that.map)
+        case _ => false
       }
 
     def get(key: DependencyManagement.Key): Option[DependencyManagement.Values] =
@@ -165,11 +183,19 @@ object Overrides {
         else {
           val keptConfigs = configs.filter(c => keepVariant(Variant.Configuration(c)))
           cached(("filterByConfigs", keptConfigs)) {
-            val updatedMap = map.filter {
-              case (_, v) => v.config.isEmpty || keptConfigs.contains(v.config)
+            val b    = Map.newBuilder[DependencyManagement.Key, DependencyManagement.Values]
+            var eh   = 0
+            var kept = 0
+            import scala.collection.compat._
+            map.foreachEntry { (k, v) =>
+              if (v.config.isEmpty || keptConfigs.contains(v.config)) {
+                b += (k -> v)
+                eh += Overrides.entryHash(k, v)
+                kept += 1
+              }
             }
-            if (updatedMap.size == map.size) this
-            else Overrides.make(updatedMap.toMap, mayContainGlobal)
+            if (kept == map.size) this
+            else Overrides.makeWithEntriesHash(b.result(), mayContainGlobal, eh)
           }
         }
       }
@@ -216,13 +242,15 @@ object Overrides {
               DependencyManagement.Values @unchecked
             ] =>
           var mayContainGlobal = false
+          var eh               = 0
           val transformed = immMap.transform { (k, v) =>
             val newV = f(k, v)
             mayContainGlobal ||= newV.global
+            eh += Overrides.entryHash(k, newV)
             newV
           }
           if (transformed eq map) this
-          else Overrides.make(transformed, mayContainGlobal)
+          else Overrides.makeWithEntriesHash(transformed, mayContainGlobal, eh)
         case _ =>
           map((k, v) => (k, f(k, v)))
       }
@@ -267,7 +295,29 @@ object Overrides {
         .getOrElse(this)
   }
 
-  private val empty0 = Impl(Map.empty, false)
+  private[core] def entryHash(
+    key: DependencyManagement.Key,
+    values: DependencyManagement.Values
+  ): Int =
+    scala.util.hashing.MurmurHash3.finalizeHash(
+      scala.util.hashing.MurmurHash3.mix(key.hashCode, values.hashCode),
+      2
+    )
+
+  private[core] def computeEntriesHash(map: DependencyManagement.GenericMap): Int = {
+    var h = 0
+    import scala.collection.compat._
+    map.foreachEntry { (k, v) =>
+      h += entryHash(k, v)
+    }
+    h
+  }
+
+  private def finalizeMapHash(entriesHash: Int, size: Int): Int =
+    scala.util.hashing.MurmurHash3.finalizeHash(entriesHash, size)
+
+  private val empty0 =
+    Impl(Map.empty, mayContainGlobal = false).withPrecomputedEntriesHash(0)
   def empty: Overrides =
     empty0
 
@@ -286,12 +336,38 @@ object Overrides {
     if (map.isEmpty) empty0
     else intern(Impl(map, mayContainGlobal))
 
-  def apply(map: DependencyManagement.GenericMap): Overrides = {
-    val emptyCount = map.valuesIterator.count(_.isEmpty)
-    if (emptyCount == map.size) empty
-    else if (emptyCount == 0) intern(Impl(map.toMap))
-    else intern(Impl(map.filter(!_._2.isEmpty).toMap))
-  }
+  private[core] def makeWithEntriesHash(
+    map: DependencyManagement.Map,
+    mayContainGlobal: Boolean,
+    entriesHash: Int
+  ): Overrides =
+    if (map.isEmpty) empty0
+    else intern(Impl(map, mayContainGlobal).withPrecomputedEntriesHash(entriesHash))
+
+  def apply(map: DependencyManagement.GenericMap): Overrides =
+    if (map.isEmpty) empty0
+    else {
+      var emptyCount       = 0
+      var mayContainGlobal = false
+      var eh               = 0
+      import scala.collection.compat._
+      map.foreachEntry { (k, v) =>
+        if (v.isEmpty)
+          emptyCount += 1
+        else {
+          if (v.global) mayContainGlobal = true
+          eh += entryHash(k, v)
+        }
+      }
+      if (emptyCount == map.size) empty0
+      else if (emptyCount == 0)
+        intern(Impl(map.toMap, mayContainGlobal).withPrecomputedEntriesHash(eh))
+      else
+        intern(Impl(
+          map.filter(!_._2.isEmpty).toMap,
+          mayContainGlobal
+        ).withPrecomputedEntriesHash(eh))
+    }
 
   def add(overrides: Overrides): Overrides =
     if (overrides.isEmpty) empty0
@@ -318,22 +394,31 @@ object Overrides {
             ) if s2 <= 16 || s2 * 4 <= s1 =>
           var acc     = im1
           var changed = false
+          var eh      = 0
           m2.foreachEntry { (key, incoming) =>
             val prev = acc.getOrElse(key, null)
             if (prev != null) {
               val composed = prev.orElse(incoming)
               if (composed != prev) {
-                changed = true
+                if (!changed) {
+                  eh = overrides1.entriesHash
+                  changed = true
+                }
+                eh = eh - entryHash(key, prev) + entryHash(key, composed)
                 acc = acc.updated(key, composed)
               }
             }
             else {
-              changed = true
+              if (!changed) {
+                eh = overrides1.entriesHash
+                changed = true
+              }
+              eh += entryHash(key, incoming)
               acc = acc.updated(key, incoming)
             }
           }
           if (!changed) overrides1
-          else make(acc, mayGlobal)
+          else makeWithEntriesHash(acc, mayGlobal, eh)
 
         case (
               _,
@@ -344,22 +429,31 @@ object Overrides {
             ) if s1 <= 16 || s1 * 4 <= s2 =>
           var acc     = im2
           var changed = false
+          var eh      = 0
           m1.foreachEntry { (key, incoming) =>
             val prev = acc.getOrElse(key, null)
             if (prev != null) {
               val composed = incoming.orElse(prev)
               if (composed != prev) {
-                changed = true
+                if (!changed) {
+                  eh = overrides2.entriesHash
+                  changed = true
+                }
+                eh = eh - entryHash(key, prev) + entryHash(key, composed)
                 acc = acc.updated(key, composed)
               }
             }
             else {
-              changed = true
+              if (!changed) {
+                eh = overrides2.entriesHash
+                changed = true
+              }
+              eh += entryHash(key, incoming)
               acc = acc.updated(key, incoming)
             }
           }
           if (!changed) overrides2
-          else make(acc, mayGlobal)
+          else makeWithEntriesHash(acc, mayGlobal, eh)
 
         case _ =>
           val temp =
