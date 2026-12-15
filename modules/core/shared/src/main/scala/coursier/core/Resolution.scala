@@ -99,22 +99,31 @@ object Resolution {
   def addDependencies(
     deps: Seq[Seq[(Variant, Dependency)]]
   ): Seq[(Variant, Dependency)] = {
-
-    val it  = deps.reverseIterator
-    var set = Set.empty[DependencyManagement.Key]
-    var acc = Seq.empty[(Variant, Dependency)]
-    while (it.hasNext) {
-      val deps0 = it.next()
-      val deps = deps0.filter {
-        case (_, dep) =>
-          !set(DependencyManagement.Key.from(dep))
+    val nonEmpty = deps.filter(_.nonEmpty)
+    if (nonEmpty.isEmpty)
+      Nil
+    else if (nonEmpty.lengthCompare(1) == 0)
+      nonEmpty.head
+    else {
+      val it  = nonEmpty.reverseIterator
+      var set = Set.empty[DependencyManagement.Key]
+      var acc = Seq.empty[(Variant, Dependency)]
+      while (it.hasNext) {
+        val deps0 = it.next()
+        val deps =
+          if (set.isEmpty) deps0
+          else
+            deps0.filter {
+              case (_, dep) =>
+                !set(DependencyManagement.Key.from(dep))
+            }
+        acc = if (acc.isEmpty) deps else acc ++ deps
+        if (it.hasNext)
+          set = set ++ deps.map { case (_, dep) => DependencyManagement.Key.from(dep) }
       }
-      acc = if (acc.isEmpty) deps else acc ++ deps
-      if (it.hasNext)
-        set = set ++ deps.map { case (_, dep) => DependencyManagement.Key.from(dep) }
-    }
 
-    acc
+      acc
+    }
   }
   @deprecated
   def hasProps(s: String): Boolean = PropertyExpr.parse(s).hasProperties
@@ -2020,53 +2029,111 @@ object Resolution {
     if (needsParent)
       project.parent0.toSet
     else {
+      val hasDirectImportCandidate =
+        project.dependencies0.exists(vd => mightBeImport(vd._1, vd._2)) ||
+        project.dependencyManagement0.exists(vd => mightBeImport(vd._1, vd._2))
 
-      val parentProperties0 = LazyProperties.merge(
-        parents(project, k => projectCache0.get(k).map(_._2))
-          .map(_.properties)
-      )
+      if (!hasDirectImportCandidate && project.profiles.isEmpty)
+        Set.empty
+      else {
+        val parentProperties0 = LazyProperties.merge(
+          parents(project, k => projectCache0.get(k).map(_._2))
+            .map(_.properties)
+        )
 
-      // 1.1 (see above)
-      val approxProperties = LazyProperties.merge(parentProperties0, projectProperties(project))
+        val profiles =
+          if (project.profiles.isEmpty) Nil
+          else {
+            // 1.1 (see above)
+            val approxProperties =
+              LazyProperties.merge(parentProperties0, projectProperties(project))
+            profiles0(
+              project,
+              approxProperties.toMap,
+              osInfo,
+              jdkVersion0,
+              userActivations
+            )
+          }
 
-      val profiles = profiles0(
-        project,
-        approxProperties.toMap,
-        osInfo,
-        jdkVersion0,
-        userActivations
-      )
+        val hasProfileImportCandidate =
+          profiles.exists { p =>
+            p.dependencies.exists(cd => mightBeImportConfig(cd._1)) ||
+            p.dependencyManagement.exists(cd => mightBeImportConfig(cd._1))
+          }
 
-      val profileDependencies = profiles.flatMap(p => p.dependencies ++ p.dependencyManagement)
+        if (!hasDirectImportCandidate && !hasProfileImportCandidate)
+          Set.empty
+        else {
+          val profileProperties =
+            if (profiles.isEmpty) Nil
+            else LazyProperties.mergeLayerMaps(profiles.map(_.properties))
 
-      val profileProperties = LazyProperties.mergeLayerMaps(
-        profiles.map(_.properties)
-      )
+          val projectProps =
+            if (profileProperties.isEmpty) project.properties
+            else LazyProperties.merge(project.properties, profileProperties)
 
-      val project0 =
-        project.copy(
-          properties = LazyProperties.merge(project.properties, profileProperties)
-        ) // belongs to 1.5 & 1.6
+          val propertiesMap0 = LazyProperties.merge(
+            LazyProperties.merge(parentProperties0, projectProps),
+            staticProjectPropertiesLayer(project)
+          )
+          val propertiesWrapper0 = new PropertiesWrapper(propertiesMap0.toMap)
 
-      val propertiesMap0 = LazyProperties.merge(
-        LazyProperties.merge(parentProperties0, project0.properties),
-        staticProjectPropertiesLayer(project)
-      )
-      val propertiesWrapper0 = new PropertiesWrapper(propertiesMap0.toMap)
+          val b = Set.newBuilder[ModuleVersionConstraint]
+          def collectFrom(seq: Seq[(Variant, Dependency)]): Unit = {
+            val it = seq.iterator
+            while (it.hasNext) {
+              val vd = it.next()
+              if (mightBeImport(vd._1, vd._2)) {
+                val (v0, dep0) = withProperties(vd, propertiesWrapper0)
+                if (isImport(v0, dep0))
+                  b += dep0.moduleVersionConstraint
+              }
+            }
+          }
+          def collectFromConfigs(seq: Seq[(Configuration, Dependency)]): Unit = {
+            val it = seq.iterator
+            while (it.hasNext) {
+              val (c, d) = it.next()
+              if (mightBeImportConfig(c)) {
+                val (v0, dep0) = withProperties((Variant.Configuration(c), d), propertiesWrapper0)
+                if (isImport(v0, dep0))
+                  b += dep0.moduleVersionConstraint
+              }
+            }
+          }
 
-      val modules = withProperties0(
-        project0.dependencies0 ++
-          project0.dependencyManagement0 ++
-          profileDependencies.map { case (c, d) => (Variant.Configuration(c), d) },
-        propertiesWrapper0
-      ).collect {
-        case (v, dep) if isImport(v, dep) =>
-          dep.moduleVersionConstraint
+          collectFrom(project.dependencies0)
+          collectFrom(project.dependencyManagement0)
+          if (hasProfileImportCandidate) {
+            val pIt = profiles.iterator
+            while (pIt.hasNext) {
+              val p = pIt.next()
+              collectFromConfigs(p.dependencies)
+              collectFromConfigs(p.dependencyManagement)
+            }
+          }
+
+          b.result()
+        }
       }
-
-      modules.toSet
     }
   }
+
+  private def mightBeImportConfig(config: Configuration): Boolean =
+    config == Configuration.`import` || config.value.indexOf("${") >= 0
+
+  private def mightBeImport(variant: Variant, dep: Dependency): Boolean =
+    variant match {
+      case v: Variant.Configuration =>
+        mightBeImportConfig(v.configuration)
+      case _: Variant.Attributes =>
+        dep.variantSelector match {
+          case _: VariantSelector.ConfigurationBased => false
+          case attr: VariantSelector.AttributesBased =>
+            attr.equivalentConfiguration.exists(_ == Configuration.`import`)
+        }
+    }
 
   private def isImport(variant: Variant, dep: Dependency): Boolean =
     variant match {
@@ -2096,24 +2163,37 @@ object Resolution {
     * modules should be added to the cache, and `dependencyManagementMissing0` checked again for new
     * missing modules.
     */
-  def dependencyManagementMissing0(project: Project): Set[ModuleVersionConstraint] = {
+  def dependencyManagementMissing0(project: Project): Set[ModuleVersionConstraint] =
+    dependencyManagementMissingWithCache(project, null)
+
+  private[core] def dependencyManagementMissingWithCache(
+    project: Project,
+    knownComplete: mutable.HashSet[ModuleVersionConstraint]
+  ): Set[ModuleVersionConstraint] = {
+    val selfKey = (project.module, VersionConstraint0.fromVersion(project.version0))
+    var hitSelf = false
 
     @tailrec
     def helper(
       toCheck: Set[ModuleVersionConstraint],
       done: Set[ModuleVersionConstraint],
       missing: Set[ModuleVersionConstraint]
-    ): Set[ModuleVersionConstraint] =
+    ): (Set[ModuleVersionConstraint], Set[ModuleVersionConstraint]) =
       if (toCheck.isEmpty)
-        missing
+        (missing, done)
       else if (toCheck.exists(done))
         helper(toCheck -- done, done, missing)
       else if (toCheck.exists(missing))
         helper(toCheck -- missing, done, missing)
+      else if (knownComplete != null && toCheck.exists(knownComplete.contains))
+        helper(toCheck.filterNot(knownComplete.contains), done, missing)
       else if (toCheck.exists(projectCache0.contains)) {
         val (checking, remaining) = toCheck.partition(projectCache0.contains)
-        val directRequirements = checking
-          .flatMap(mod => dependencyManagementRequirements0(projectCache0(mod)._2))
+        val directRequirements = checking.flatMap { mod =>
+          val reqs = dependencyManagementRequirements0(projectCache0(mod)._2)
+          if (!hitSelf && reqs.contains(selfKey)) hitSelf = true
+          reqs
+        }
 
         helper(remaining ++ directRequirements, done ++ checking, missing)
       }
@@ -2124,11 +2204,22 @@ object Resolution {
       else
         helper(Set.empty, done, missing ++ toCheck)
 
-    helper(
+    val (missing, done) = helper(
       dependencyManagementRequirements0(project),
-      Set((project.module, VersionConstraint0.fromVersion(project.version0))),
+      Set(selfKey),
       Set.empty
     )
+
+    if (knownComplete != null && missing.isEmpty && !hitSelf) {
+      val it = done.iterator
+      while (it.hasNext) {
+        val k = it.next()
+        if (k != selfKey && projectCache0.contains(k))
+          knownComplete += k
+      }
+    }
+
+    missing
   }
 
   @deprecated("Use dependencyManagementMissing0 instead", "2.1.25")
@@ -2178,77 +2269,109 @@ object Resolution {
 
     // A bit fragile, but seems to work
 
-    val parentProperties0 = LazyProperties.merge(
+    lazy val parentProperties0 = LazyProperties.merge(
       parents(project, k => projectCache0.get(k).map(_._2))
         .map(_.properties)
     )
 
-    // 1.1 (see above)
-    val approxProperties = LazyProperties.merge(parentProperties0, projectProperties(project))
-
-    val profiles = profiles0(
-      project,
-      approxProperties.toMap,
-      osInfo,
-      jdkVersion0,
-      userActivations
-    )
+    val profiles =
+      if (project.profiles.isEmpty) Nil
+      else {
+        // 1.1 (see above)
+        val approxProperties = LazyProperties.merge(parentProperties0, projectProperties(project))
+        profiles0(
+          project,
+          approxProperties.toMap,
+          osInfo,
+          jdkVersion0,
+          userActivations
+        )
+      }
 
     // 1.2 made from Pom.scala (TODO look at the very details?)
 
     // 1.3 & 1.4 (if only vaguely so)
-    val profileProperties = LazyProperties.mergeLayerMaps(
-      profiles.map(_.properties)
-    )
+    val profileProperties =
+      if (profiles.isEmpty) Nil
+      else
+        LazyProperties.mergeLayerMaps(
+          profiles.map(_.properties)
+        )
 
     val project0 =
-      project.copy(
-        properties = LazyProperties.merge(project.properties, profileProperties)
-      ) // belongs to 1.5 & 1.6
+      if (profileProperties.isEmpty) project
+      else
+        project.copy(
+          properties = LazyProperties.merge(project.properties, profileProperties)
+        ) // belongs to 1.5 & 1.6
 
-    val propertiesMap0 = LazyProperties.merge(
-      LazyProperties.merge(parentProperties0, project0.properties),
-      staticProjectPropertiesLayer(project)
-    )
-    val propertiesWrapper0 = new PropertiesWrapper(propertiesMap0.toMap)
+    lazy val propertiesWrapper0 = {
+      val propertiesMap0 = LazyProperties.merge(
+        LazyProperties.merge(parentProperties0, project0.properties),
+        staticProjectPropertiesLayer(project)
+      )
+      new PropertiesWrapper(propertiesMap0.toMap)
+    }
 
     val (importDeps, standardDeps) = {
+      val dependencies0 =
+        if (profiles.isEmpty) project0.dependencies0
+        else
+          addDependencies(
+            project0.dependencies0 +:
+              profiles.map(_.dependencies.map { case (c, d) => (Variant.Configuration(c), d) })
+          )
 
-      val dependencies0 = addDependencies(
-        project0.dependencies0 +:
-          profiles.map(_.dependencies.map { case (c, d) => (Variant.Configuration(c), d) })
-      )
-      val (importDeps0, standardDeps0) = dependencies0
-        .map { dep =>
-          val (v0, dep0) = withProperties(dep, propertiesWrapper0)
-          if (isImport(v0, dep0))
-            (dep0 :: Nil, Nil)
+      if (!dependencies0.exists(vd => mightBeImport(vd._1, vd._2)))
+        (Nil, dependencies0)
+      else {
+        val importBuf   = mutable.ListBuffer.empty[Dependency]
+        val standardBuf = mutable.ListBuffer.empty[(Variant, Dependency)]
+        val it          = dependencies0.iterator
+        while (it.hasNext) {
+          val dep = it.next()
+          if (mightBeImport(dep._1, dep._2)) {
+            val (v0, dep0) = withProperties(dep, propertiesWrapper0)
+            if (isImport(v0, dep0))
+              importBuf += dep0
+            else
+              standardBuf += dep // not dep0 (properties will be substituted later)
+          }
           else
-            (Nil, dep :: Nil) // not dep0 (properties with be substituted later)
+            standardBuf += dep
         }
-        .unzip
-
-      (importDeps0.flatten, standardDeps0.flatten)
+        (importBuf.toList, standardBuf.toList)
+      }
     }
 
     val importDepsMgmt = {
-
-      val dependenciesMgmt0 = addDependencies(
-        project0.dependencyManagement0 +:
-          profiles.map { profile =>
-            profile.dependencyManagement.map {
-              case (c, d) =>
-                (Variant.Configuration(c), d)
-            }
-          }
-      )
-
-      dependenciesMgmt0.flatMap { dep =>
-        val (conf0, dep0) = withProperties(dep, propertiesWrapper0)
-        if (isImport(conf0, dep0))
-          dep0 :: Nil
+      val dependenciesMgmt0 =
+        if (profiles.isEmpty) project0.dependencyManagement0
         else
-          Nil
+          addDependencies(
+            project0.dependencyManagement0 +:
+              profiles.map { profile =>
+                profile.dependencyManagement.map {
+                  case (c, d) =>
+                    (Variant.Configuration(c), d)
+                }
+              }
+          )
+
+      if (!dependenciesMgmt0.exists(vd => mightBeImport(vd._1, vd._2)))
+        Nil
+      else {
+        val importBuf = mutable.ListBuffer.empty[Dependency]
+        val it        = dependenciesMgmt0.iterator
+        while (it.hasNext) {
+          val dep = it.next()
+          if (mightBeImport(dep._1, dep._2)) {
+            val (conf0, dep0) = withProperties(dep, propertiesWrapper0)
+            if (isImport(conf0, dep0))
+              importBuf += dep0
+          }
+        }
+        importBuf.toList
       }
     }
 
@@ -2269,30 +2392,35 @@ object Resolution {
         (projectCache0((mod, ver))._2, endorseStrictVersions)
     }
 
-    val depMgmtInputs =
-      (
-        project0
-          .dependencyManagement0
-          .filter {
-            case (variant, dep) =>
-              !isImport(variant, dep)
-          }
-          .map {
-            case (variant, dep) =>
+    val depMgmtInputs = {
+      val ownInput =
+        if (project0.dependencyManagement0.isEmpty) Nil
+        else {
+          val b  = mutable.ListBuffer.empty[(Configuration, Dependency)]
+          val it = project0.dependencyManagement0.iterator
+          while (it.hasNext) {
+            val (variant, dep) = it.next()
+            if (!isImport(variant, dep)) {
               val config = variant match {
                 case c: Variant.Configuration =>
                   c.configuration
                 case attr: Variant.Attributes =>
                   project0.depMgmtEquivalentConfigurations.getOrElse(attr, Configuration.empty)
               }
-              config -> dep
-          } +:
+              b += (config -> dep)
+            }
+          }
+          b.toList
+        }
+      val profileInputs =
+        if (profiles.isEmpty) Nil
+        else
           profiles.map { profile =>
             profile
               .dependencyManagement
               .filter(_._1 != Configuration.`import`)
           }
-      )
+      (ownInput +: profileInputs)
         .filter(_.nonEmpty)
         .map { input =>
           Overrides(
@@ -2303,6 +2431,7 @@ object Resolution {
             )
           )
         }
+    }
 
     val depMgmt = Overrides.add(
       // our dep management
@@ -2321,6 +2450,10 @@ object Resolution {
         }: _*
     )
 
+    val parentDependencies =
+      if (retainedParentProjects.isEmpty) Nil
+      else retainedParentProjects.flatMap(_.dependencies0)
+
     project0
       .copy(
         // Module.hasProperties is a cached lazy val on an interned instance, so this
@@ -2333,20 +2466,26 @@ object Resolution {
             else project0.module.copy(name = name0)
           }
           else project0.module,
-        packagingOpt = project0.packagingOpt.map(_.map(propertiesWrapper0.substitution)),
-        version0 = Version0(propertiesWrapper0.substitution.apply(project0.version0.asString)),
+        packagingOpt = project0.packagingOpt match {
+          case Some(p) if p.value.indexOf("${") >= 0 =>
+            Some(p.map(propertiesWrapper0.substitution))
+          case other => other
+        },
+        version0 =
+          if (project0.version0.asString.indexOf("${") >= 0)
+            Version0(propertiesWrapper0.substitution.apply(project0.version0.asString))
+          else project0.version0,
         dependencies0 =
-          standardDeps ++
-            project0.parent0 // belongs to 1.5 & 1.6
-              .filter(projectCache0.contains)
-              .toSeq
-              .flatMap(projectCache0(_)._2.dependencies0),
+          if (parentDependencies.isEmpty) standardDeps
+          else standardDeps ++ parentDependencies,
         dependencyManagement0 = Nil,
         overrides = depMgmt,
         properties =
-          LazyProperties.merge(
-            retainedParentProjects.map(_.properties) :+ project0.properties
-          )
+          if (retainedParentProjects.isEmpty) project0.properties
+          else
+            LazyProperties.merge(
+              retainedParentProjects.map(_.properties) :+ project0.properties
+            )
       )
   }
 

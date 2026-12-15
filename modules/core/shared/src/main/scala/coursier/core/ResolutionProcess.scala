@@ -11,6 +11,7 @@ import dataclass.data
 
 import scala.annotation.tailrec
 import scala.collection.compat.immutable.LazyList
+import scala.collection.mutable
 
 sealed abstract class ResolutionProcess extends Product with Serializable {
   def run0[F[_]](
@@ -153,7 +154,6 @@ sealed abstract class ResolutionProcess extends Product with Serializable {
     /** Adds to the cache the projects whose parents and imported BOMs are all there, until none is
       * left or some wait for modules not fetched yet, returned on the right
       */
-    @tailrec
     def addReady(
       res: Resolution
     ): (
@@ -161,38 +161,60 @@ sealed abstract class ResolutionProcess extends Product with Serializable {
       Seq[((Module, VersionConstraint0), (ArtifactSource, Project))],
       Set[(Module, VersionConstraint0)]
     ) = {
+      val knownComplete = new mutable.HashSet[(Module, VersionConstraint0)]()
 
-      val remainingSuccesses = successes.filter {
-        case (modVer, _) =>
-          !res.projectCache0.contains(modVer)
+      @tailrec
+      def loop(
+        res: Resolution,
+        candidates: Seq[((Module, VersionConstraint0), (ArtifactSource, Project))]
+      ): (
+        Resolution,
+        Seq[((Module, VersionConstraint0), (ArtifactSource, Project))],
+        Set[(Module, VersionConstraint0)]
+      ) = {
+        val remainingSuccesses = candidates.filter {
+          case (modVer, _) =>
+            !res.projectCache0.contains(modVer)
+        }
+
+        if (remainingSuccesses.isEmpty)
+          (res, Nil, Set.empty)
+        else {
+          val depMgmtMissing0 = remainingSuccesses.map {
+            case elem @ (_, (_, proj)) =>
+              elem -> res.dependencyManagementMissingWithCache(proj, knownComplete)
+          }
+
+          val ready = depMgmtMissing0.collect {
+            case (elem, missing) if missing.isEmpty =>
+              elem
+          }
+
+          if (ready.nonEmpty) {
+            val nextRes = res.addToProjectCache0(ready: _*)
+            ready.foreach(elem => knownComplete += elem._1)
+            val notReady = depMgmtMissing0.collect {
+              case (elem, missing) if missing.nonEmpty => elem
+            }
+            loop(nextRes, notReady)
+          }
+          else {
+            val remainingModVers = remainingSuccesses.map(_._1).toSet
+            val depMgmtMissing =
+              depMgmtMissing0.map(_._2).fold(Set.empty)(_ ++ _) -- remainingModVers
+
+            if (depMgmtMissing.isEmpty)
+              // The remaining projects only wait for each other: their parents or imported BOMs
+              // form a cycle. Add one of them, to break it. Resolution later reports the
+              // cycles in parent POMs as errors.
+              loop(res.addToProjectCache0(remainingSuccesses.head), remainingSuccesses.tail)
+            else
+              (res, remainingSuccesses, depMgmtMissing)
+          }
+        }
       }
 
-      val depMgmtMissing0 = remainingSuccesses.map {
-        case elem @ (_, (_, proj)) =>
-          elem -> res.dependencyManagementMissing0(proj)
-      }
-
-      val ready = depMgmtMissing0.collect {
-        case (elem, missing) if missing.isEmpty =>
-          elem
-      }
-
-      if (remainingSuccesses.isEmpty)
-        (res, Nil, Set.empty)
-      else if (ready.nonEmpty)
-        addReady(res.addToProjectCache0(ready: _*))
-      else {
-        val remainingModVers = remainingSuccesses.map(_._1).toSet
-        val depMgmtMissing   = depMgmtMissing0.map(_._2).fold(Set.empty)(_ ++ _) -- remainingModVers
-
-        if (depMgmtMissing.isEmpty)
-          // The remaining projects only wait for each other: their parents or imported BOMs
-          // form a cycle. Add one of them, to break it. Resolution later reports the
-          // cycles in parent POMs as errors.
-          addReady(res.addToProjectCache0(remainingSuccesses.head))
-        else
-          (res, remainingSuccesses, depMgmtMissing)
-      }
+      loop(res, successes)
     }
 
     def cont0(res: Resolution): ResolutionProcess = {
