@@ -1100,13 +1100,16 @@ object ArtifactSource {
 
 private[coursier] object Validation {
   def validateCoordinate(value: String, name: String): Either[String, String] =
-    if (value.contains('/'))
+    if (value.indexOf('/') >= 0)
       Left(s"$name $value contains invalid '/' character")
-    else if (value.contains('\\'))
+    else if (value.indexOf('\\') >= 0)
       Left(s"$name $value contains invalid '\\' character")
     else
       Right(value)
 
   def assertValid(value: String, name: String): Unit =
-    validateCoordinate(value, name).fold(msg => throw new AssertionError(msg), identity)
+    if (value.indexOf('/') >= 0)
+      throw new AssertionError(s"$name $value contains invalid '/' character")
+    else if (value.indexOf('\\') >= 0)
+      throw new AssertionError(s"$name $value contains invalid '\\' character")
 }

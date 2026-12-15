@@ -441,81 +441,175 @@ object Resolution {
     reconciliation: Option[Module => ConstraintReconciliation],
     preserveOrder: Boolean = false
   ): (Seq[Dependency], Seq[Dependency], Map[Module, VersionConstraint0]) = {
-    def reconcilerByMod(mod: Module): ConstraintReconciliation =
-      reconciliation match {
-        case Some(f) => f(mod)
-        case _       => ConstraintReconciliation.Default
-      }
-    // Performance sensitive, hence the use of a mutable map
-    val constraints = mutable.HashMap[Module, mutable.ArrayBuffer[VersionConstraint0]]()
-    for { dep <- dependencies }
-      if (dep.overridesMap.mayContainGlobal) {
-        val globalEntries = dep.overridesMap.globalVersionConstraints
-        val it            = globalEntries.iterator
-        while (it.hasNext) {
-          val (mod, constraint) = it.next()
-          val b = constraints.getOrElseUpdate(
-            mod,
-            mutable.ArrayBuffer[VersionConstraint0]()
-          )
-          b += constraint
+    if (dependencies.isEmpty)
+      (Vector.empty, Vector.empty, Map.empty)
+    else {
+      def reconcilerByMod(mod: Module): ConstraintReconciliation =
+        reconciliation match {
+          case Some(f) => f(mod)
+          case _       => ConstraintReconciliation.Default
         }
-      }
-    val dependencies0 = dependencies.toVector
-    val mergedByModVer = dependencies0
-      .groupBy(dep => dep.module)
-      .map { case (module, deps) =>
-        val forcedVersionOpt = forceVersions.get(module)
-          .orElse(forceVersions.get(module.copy(organization = Organization("*"))))
-          .orElse(forceVersions.get(module.copy(name = ModuleName("*"))))
 
-        module -> {
-          forcedVersionOpt match {
-            case None =>
-              val fromConstraints = constraints.getOrElse(module, Nil)
-              if (deps.lengthCompare(1) == 0 && fromConstraints.isEmpty)
-                (Right(deps), Some(deps.head.versionConstraint))
-              else {
-                val versions0  = deps.map(_.versionConstraint) ++ fromConstraints
-                val reconciler = reconcilerByMod(module)
-                val versionOpt = reconciler.reconcile(versions0)
+      // Performance sensitive, hence the use of mutable maps
+      val byModule = new java.util.LinkedHashMap[Module, mutable.ArrayBuffer[Dependency]]()
+      var constraints: mutable.HashMap[Module, mutable.ArrayBuffer[VersionConstraint0]] = null
 
-                (
-                  versionOpt match {
-                    case Some(version) => Right(deps.map(_.withVersionConstraintConserve(version)))
-                    case None          => Left(deps)
-                  },
-                  versionOpt
-                )
-              }
-
-            case Some(forcedVersion) =>
-              (Right(deps.map(_.withVersionConstraintConserve(forcedVersion))), Some(forcedVersion))
+      val depIt = dependencies.iterator
+      while (depIt.hasNext) {
+        val dep = depIt.next()
+        if (dep.overridesMap.mayContainGlobal) {
+          val globalEntries = dep.overridesMap.globalVersionConstraints
+          if (globalEntries.nonEmpty) {
+            if (constraints == null)
+              constraints = new mutable.HashMap[Module, mutable.ArrayBuffer[VersionConstraint0]]()
+            val it = globalEntries.iterator
+            while (it.hasNext) {
+              val (mod, constraint) = it.next()
+              val b = constraints.getOrElseUpdate(
+                mod,
+                mutable.ArrayBuffer[VersionConstraint0]()
+              )
+              b += constraint
+            }
           }
         }
+        val mod = dep.module
+        var buf = byModule.get(mod)
+        if (buf == null) {
+          buf = new mutable.ArrayBuffer[Dependency](4)
+          byModule.put(mod, buf)
+        }
+        buf += dep
       }
 
-    val merged =
-      if (preserveOrder)
-        dependencies0
-          .map(_.module)
-          .distinct
-          .map(mergedByModVer(_))
-      else
-        mergedByModVer
-          .values
-          .toVector
+      val hasForceVersions = forceVersions.nonEmpty
+      val hasWildcardForce = hasForceVersions && forceVersions.keysIterator.exists { m =>
+        m.organization == Organization("*") || m.name == ModuleName("*")
+      }
 
-    (
-      merged
-        .collect { case (Left(dep), _) => dep }
-        .flatten,
-      merged
-        .collect { case (Right(dep), _) => dep }
-        .flatten,
-      mergedByModVer
-        .collect { case (mod, (_, Some(ver))) => mod -> ver }
-    )
+      val conflictsB = Vector.newBuilder[Dependency]
+      val mergedB    = Vector.newBuilder[Dependency]
+      val versionsB  = Map.newBuilder[Module, VersionConstraint0]
+
+      val entryIt = byModule.entrySet().iterator()
+      while (entryIt.hasNext) {
+        val entry   = entryIt.next()
+        val module  = entry.getKey
+        val depsBuf = entry.getValue
+
+        val forcedVersionOpt =
+          if (!hasForceVersions) None
+          else {
+            val exact = forceVersions.get(module)
+            if (exact.isDefined || !hasWildcardForce) exact
+            else
+              forceVersions.get(module.copy(organization = Organization("*")))
+                .orElse(forceVersions.get(module.copy(name = ModuleName("*"))))
+          }
+
+        forcedVersionOpt match {
+          case Some(forcedVersion) =>
+            var i = 0
+            val n = depsBuf.size
+            while (i < n) {
+              mergedB += depsBuf(i).withVersionConstraintConserve(forcedVersion)
+              i += 1
+            }
+            versionsB += (module -> forcedVersion)
+
+          case None =>
+            val fromConstraints =
+              if (constraints == null) null
+              else constraints.getOrElse(module, null)
+            val n = depsBuf.size
+            if (n == 1 && (fromConstraints == null || fromConstraints.isEmpty)) {
+              val dep = depsBuf(0)
+              mergedB += dep
+              versionsB += (module -> dep.versionConstraint)
+            }
+            else {
+              val firstVer = depsBuf(0).versionConstraint
+              var allSame  = true
+              var i        = 1
+              while (allSame && i < n) {
+                if (depsBuf(i).versionConstraint != firstVer)
+                  allSame = false
+                i += 1
+              }
+              if (allSame && fromConstraints != null) {
+                var j = 0
+                val m = fromConstraints.size
+                while (allSame && j < m) {
+                  if (fromConstraints(j) != firstVer)
+                    allSame = false
+                  j += 1
+                }
+              }
+
+              val reconciler = reconcilerByMod(module)
+              val isStandardReconciler =
+                reconciler == ConstraintReconciliation.Default ||
+                reconciler == ConstraintReconciliation.Relaxed ||
+                reconciler == ConstraintReconciliation.Strict ||
+                reconciler == ConstraintReconciliation.SemVer
+
+              if (allSame && isStandardReconciler && firstVer.isValid) {
+                mergedB ++= depsBuf
+                versionsB += (module -> firstVer)
+              }
+              else {
+                val versions0: Seq[VersionConstraint0] =
+                  if (isStandardReconciler) {
+                    val seen = new mutable.ArrayBuffer[VersionConstraint0](4)
+                    var k    = 0
+                    while (k < n) {
+                      val v = depsBuf(k).versionConstraint
+                      if (!seen.contains(v))
+                        seen += v
+                      k += 1
+                    }
+                    if (fromConstraints != null) {
+                      var j = 0
+                      val m = fromConstraints.size
+                      while (j < m) {
+                        val v = fromConstraints(j)
+                        if (!seen.contains(v))
+                          seen += v
+                        j += 1
+                      }
+                    }
+                    seen.toVector
+                  }
+                  else {
+                    val versionsB0 = Vector.newBuilder[VersionConstraint0]
+                    var k          = 0
+                    while (k < n) {
+                      versionsB0 += depsBuf(k).versionConstraint
+                      k += 1
+                    }
+                    if (fromConstraints != null)
+                      versionsB0 ++= fromConstraints
+                    versionsB0.result()
+                  }
+
+                reconciler.reconcile(versions0) match {
+                  case Some(version) =>
+                    var k = 0
+                    while (k < n) {
+                      mergedB += depsBuf(k).withVersionConstraintConserve(version)
+                      k += 1
+                    }
+                    versionsB += (module -> version)
+                  case None =>
+                    conflictsB ++= depsBuf
+                }
+              }
+            }
+        }
+      }
+
+      (conflictsB.result(), mergedB.result(), versionsB.result())
+    }
   }
 
   @deprecated("", "2.1.25")
@@ -1615,7 +1709,9 @@ object Resolution {
       dependencySet = dependencySet,
       conflicts = conflicts,
       errorCache = errorCache,
-      finalDependenciesCache = finalDependenciesCache ++ finalDependenciesCache0.asScala
+      finalDependenciesCache =
+        if (finalDependenciesCache0.isEmpty) finalDependenciesCache
+        else finalDependenciesCache ++ finalDependenciesCache0.asScala
     )
 
   def addToProjectCache0(
@@ -1633,23 +1729,30 @@ object Resolution {
       s"Projects already added in resolution: ${duplicates.mkString(", ")}"
     )
 
+    val hasExtraOrForceProps = extraProperties.nonEmpty || forceProperties.nonEmpty
+    val forcePropKeys = if (forceProperties.nonEmpty) forceProperties.keySet else Set.empty[String]
+    val forcePropVec  = if (forceProperties.nonEmpty) forceProperties.toVector else Vector.empty
+
     copy(
-      finalDependenciesCache = finalDependenciesCache ++ finalDependenciesCache0.asScala,
+      finalDependenciesCache =
+        if (finalDependenciesCache0.isEmpty) finalDependenciesCache
+        else finalDependenciesCache ++ finalDependenciesCache0.asScala,
       projectCache0 =
         projectCache0 ++ projects.map {
           case (modVer, (s, p)) =>
-            val p0 =
-              withDependencyManagement(
+            val pWithProps =
+              if (!hasExtraOrForceProps) p
+              else
                 p.copy(
                   properties = LazyProperties.merge(
                     Seq(
                       extraProperties,
-                      LazyProperties.filterKeysNotIn(p.properties, forceProperties.keySet),
-                      forceProperties.toVector
+                      LazyProperties.filterKeysNotIn(p.properties, forcePropKeys),
+                      forcePropVec
                     )
                   )
                 )
-              )
+            val p0 = withDependencyManagement(pWithProps)
             (modVer, (s, p0))
         }
     )
@@ -1839,14 +1942,19 @@ object Resolution {
     */
   lazy val transitiveDependenciesAndErrors
     : (Seq[(Dependency, DependencyError)], Seq[Dependency]) = {
-    val l = (dependencySet.minimizedSet -- conflicts)
-      .toVector
-      .map(dep => finalDependencies0(dep).left.map((dep, _)))
-    val errors = l.collect {
-      case Left(depAndError) => depAndError
+    val hasConflicts = conflicts.nonEmpty
+    val errorsB      = Vector.newBuilder[(Dependency, DependencyError)]
+    val depsB        = Vector.newBuilder[Dependency]
+    val it           = dependencySet.minimizedSet.iterator
+    while (it.hasNext) {
+      val dep = it.next()
+      if (!hasConflicts || !conflicts.contains(dep))
+        finalDependencies0(dep) match {
+          case Right(deps) => depsB ++= deps
+          case Left(err)   => errorsB += ((dep, err))
+        }
     }
-    val deps = l.flatMap(_.toSeq).flatten
-    (errors, deps)
+    (errorsB.result(), depsB.result())
   }
 
   def transitiveDependencies: Seq[Dependency] = transitiveDependenciesAndErrors._2
@@ -1987,18 +2095,26 @@ object Resolution {
   /** The modules we miss some info about.
     */
   lazy val missingFromCache: Set[ModuleVersionConstraint] = {
-    val boms = allBomModuleVersions
-      .map(_.moduleVersionConstraint)
-      .toSet
-    val modules = dependencies
-      .map(_.moduleVersionConstraint)
-    val nextModules = nextDependenciesAndConflicts._2
-      .map(_.moduleVersionConstraint)
-
-    Iterator(boms, modules, nextModules)
-      .flatten
-      .filterNot(mod => projectCache0.contains(mod) || errorCache.contains(mod))
-      .toSet
+    val b     = Set.newBuilder[ModuleVersionConstraint]
+    val bomIt = allBomModuleVersions.iterator
+    while (bomIt.hasNext) {
+      val mv = bomIt.next().moduleVersionConstraint
+      if (!projectCache0.contains(mv) && !errorCache.contains(mv))
+        b += mv
+    }
+    val depIt = dependencies.iterator
+    while (depIt.hasNext) {
+      val mv = depIt.next().moduleVersionConstraint
+      if (!projectCache0.contains(mv) && !errorCache.contains(mv))
+        b += mv
+    }
+    val nextIt = nextDependenciesAndConflicts._2.iterator
+    while (nextIt.hasNext) {
+      val mv = nextIt.next().moduleVersionConstraint
+      if (!projectCache0.contains(mv) && !errorCache.contains(mv))
+        b += mv
+    }
+    b.result()
   }
 
   /** Whether the resolution is done.
@@ -2051,34 +2167,41 @@ object Resolution {
     * The versions of all the dependencies returned are erased (emptied).
     */
   lazy val remainingDependencies: Set[Dependency] = {
-    val rootDependencies0 = processedRootDependencies.map(_.clearVersion).toSet
+    val (updatedConflicts, updatedDeps, _) = nextDependenciesAndConflicts
 
-    @tailrec
-    def helper(
-      reverseDeps: Map[Dependency, Vector[Dependency]]
-    ): Map[Dependency, Vector[Dependency]] = {
+    val knownDeps = new java.util.HashSet[Dependency](
+      (updatedDeps.size + updatedConflicts.size) * 2
+    )
+    val uIt = updatedDeps.iterator
+    while (uIt.hasNext)
+      knownDeps.add(uIt.next().clearVersion)
+    val cIt = updatedConflicts.iterator
+    while (cIt.hasNext)
+      knownDeps.add(cIt.next().clearVersion)
 
-      val (toRemove, remaining) = reverseDeps
-        .partition(kv => kv._2.isEmpty && !rootDependencies0(kv._1))
+    val res = Set.newBuilder[Dependency]
+    val rIt = processedRootDependencies.iterator
+    while (rIt.hasNext)
+      res += rIt.next().clearVersion
 
-      if (toRemove.isEmpty)
-        reverseDeps
-      else
-        helper(
-          remaining
-            .view
-            .mapValues(broughtBy =>
-              broughtBy
-                .filter(x => remaining.contains(x) || rootDependencies0(x))
-            )
-            .iterator
-            .toMap
-        )
+    val seenDeps = new java.util.HashSet[Dependency](updatedDeps.size * 2)
+    val dIt      = updatedDeps.iterator
+    while (dIt.hasNext) {
+      val dep = dIt.next()
+      if (seenDeps.add(dep))
+        finalDependencies0(dep) match {
+          case Right(trDeps) =>
+            val tIt = trDeps.iterator
+            while (tIt.hasNext) {
+              val key = tIt.next().clearVersion
+              if (knownDeps.contains(key))
+                res += key
+            }
+          case Left(_) =>
+        }
     }
 
-    val filteredReverseDependencies = helper(reverseDependencies)
-
-    rootDependencies0 ++ filteredReverseDependencies.keys
+    res.result()
   }
 
   /** The final next dependency set, stripped of no more required ones.
@@ -2086,18 +2209,32 @@ object Resolution {
   lazy val newDependencies: Set[Dependency] = {
     val remainingDependencies0 = remainingDependencies
 
-    nextDependenciesAndConflicts._2
-      .filter(dep => remainingDependencies0(dep.clearVersion))
-      .toSet
+    val b  = Set.newBuilder[Dependency]
+    val it = nextDependenciesAndConflicts._2.iterator
+    while (it.hasNext) {
+      val dep = it.next()
+      if (remainingDependencies0.contains(dep.clearVersion))
+        b += dep
+    }
+    b.result()
   }
 
   // Lazy val here was a performance issue
   private def nextNoMissingUnsafe: Resolution = {
     val (newConflicts, _, _) = nextDependenciesAndConflicts
+    val newConflictsSet =
+      if (newConflicts.isEmpty) Set.empty[Dependency]
+      else newConflicts.toSet
+    val nextDeps =
+      if (newConflictsSet.isEmpty) newDependencies
+      else newDependencies ++ newConflictsSet
+    val nextDepSet =
+      if (nextDeps == dependencySet.set) dependencySet
+      else dependencySet.setValues(nextDeps)
 
     copyWithCache(
-      dependencySet = dependencySet.setValues(newDependencies ++ newConflicts),
-      conflicts = newConflicts.toSet
+      dependencySet = nextDepSet,
+      conflicts = newConflictsSet
     )
   }
 
@@ -2111,8 +2248,8 @@ object Resolution {
     if (missing.isEmpty) {
       val next0 = nextNoMissingUnsafe
 
-      if (next0 == this)
-        this
+      if (next0.dependencySet == dependencySet && next0.conflicts == conflicts)
+        next0
       else
         next0.nextIfNoMissing
     }
