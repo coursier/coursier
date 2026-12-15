@@ -464,9 +464,9 @@ object ResolutionProcess {
   }
 
   def apply(resolution: Resolution): ResolutionProcess = {
-    val resolution0 = resolution.nextIfNoMissing
+    val (resolution0, isDone) = resolution.nextIfNoMissingWithDone
 
-    if (resolution0.isDone)
+    if (isDone)
       Done(resolution0)
     else
       Missing(resolution0.missingFromCache.toSeq, resolution0, apply)

@@ -1793,13 +1793,14 @@ object Resolution {
 
   private def finalDependencies0(dep: Dependency): Either[DependencyError, Seq[Dependency]] =
     if (dep.transitive) {
+      val cached0 = finalDependenciesCache0.get(dep)
       val deps =
-        if (finalDependenciesCache.isEmpty)
-          finalDependenciesCache0.get(dep)
+        if (cached0 != null) cached0
+        else if (finalDependenciesCache.isEmpty) null
         else
           finalDependenciesCache.get(dep) match {
             case Some(d) => d
-            case None    => finalDependenciesCache0.get(dep)
+            case None    => null
           }
 
       if (deps == null)
@@ -2113,25 +2114,42 @@ object Resolution {
   /** The modules we miss some info about.
     */
   lazy val missingFromCache: Set[ModuleVersionConstraint] = {
-    val b     = Set.newBuilder[ModuleVersionConstraint]
-    val bomIt = allBomModuleVersions.iterator
-    while (bomIt.hasNext) {
-      val mv = bomIt.next().moduleVersionConstraint
+    val b = Set.newBuilder[ModuleVersionConstraint]
+    if (allBomModuleVersions.nonEmpty) {
+      val bomIt = allBomModuleVersions.iterator
+      while (bomIt.hasNext) {
+        val mv = bomIt.next().moduleVersionConstraint
+        if (!projectCache0.contains(mv) && !errorCache.contains(mv))
+          b += mv
+      }
+    }
+
+    // Every (module, versionConstraint) in nextDependenciesAndConflicts._2 is present in
+    // nextDependenciesAndConflicts._3 (the reconciled map), which has one entry per unique module.
+    val reconciled = nextDependenciesAndConflicts._3
+    val recIt      = reconciled.iterator
+    while (recIt.hasNext) {
+      val mv = recIt.next()
       if (!projectCache0.contains(mv) && !errorCache.contains(mv))
         b += mv
     }
-    val depIt = dependencies.iterator
+
+    // Every (module, versionConstraint) in dependencies is also present in dependencySet.minimizedSet.
+    // Skip entries already checked via `reconciled` above.
+    val depIt = dependencySet.minimizedSet.iterator
     while (depIt.hasNext) {
-      val mv = depIt.next().moduleVersionConstraint
-      if (!projectCache0.contains(mv) && !errorCache.contains(mv))
-        b += mv
+      val dep = depIt.next()
+      val alreadyChecked = reconciled.get(dep.module) match {
+        case Some(v) => v == dep.versionConstraint
+        case None    => false
+      }
+      if (!alreadyChecked) {
+        val mv = dep.moduleVersionConstraint
+        if (!projectCache0.contains(mv) && !errorCache.contains(mv))
+          b += mv
+      }
     }
-    val nextIt = nextDependenciesAndConflicts._2.iterator
-    while (nextIt.hasNext) {
-      val mv = nextIt.next().moduleVersionConstraint
-      if (!projectCache0.contains(mv) && !errorCache.contains(mv))
-        b += mv
-    }
+
     b.result()
   }
 
@@ -2140,9 +2158,15 @@ object Resolution {
   lazy val isDone: Boolean = {
     def isFixPoint = {
       val (nextConflicts, _, _) = nextDependenciesAndConflicts
+      val nextConflictsSet =
+        if (nextConflicts.isEmpty) Set.empty[Dependency]
+        else nextConflicts.toSet
+      val nextDeps =
+        if (nextConflictsSet.isEmpty) newDependencies
+        else newDependencies ++ nextConflictsSet
 
-      dependencies == (newDependencies ++ nextConflicts) &&
-      conflicts == nextConflicts.toSet
+      dependencies == nextDeps &&
+      conflicts == nextConflictsSet
     }
 
     missingFromCache.isEmpty && isFixPoint
@@ -2225,16 +2249,57 @@ object Resolution {
   /** The final next dependency set, stripped of no more required ones.
     */
   lazy val newDependencies: Set[Dependency] = {
-    val remainingDependencies0 = remainingDependencies
+    val (_, updatedDeps, _) = nextDependenciesAndConflicts
+    if (updatedDeps.isEmpty) Set.empty
+    else {
+      val updatedSet = {
+        val b  = Set.newBuilder[Dependency]
+        val it = updatedDeps.iterator
+        while (it.hasNext)
+          b += it.next()
+        b.result()
+      }
 
-    val b  = Set.newBuilder[Dependency]
-    val it = nextDependenciesAndConflicts._2.iterator
-    while (it.hasNext) {
-      val dep = it.next()
-      if (remainingDependencies0.contains(dep.clearVersion))
-        b += dep
+      // Every dependency in `updatedDeps` came either from `processedRootDependencies` or from
+      // `finalDependencies0(d)` for some `d` in `dependencySet.minimizedSet -- conflicts`.
+      // If every such `d` is still present unchanged in `updatedSet`, then every element of
+      // `updatedSet` is guaranteed to remain required, avoiding a full `remainingDependencies` pass.
+      val hasConflicts = conflicts.nonEmpty
+      var allRetained  = true
+      val minIt        = dependencySet.minimizedSet.iterator
+      while (allRetained && minIt.hasNext) {
+        val d = minIt.next()
+        if ((!hasConflicts || !conflicts.contains(d)) && !updatedSet.contains(d))
+          allRetained = false
+      }
+
+      if (allRetained) updatedSet
+      else {
+        val brought = new java.util.HashSet[Dependency](updatedSet.size * 2)
+        val rIt     = processedRootDependencies.iterator
+        while (rIt.hasNext)
+          brought.add(rIt.next().clearVersion)
+
+        val uIt = updatedSet.iterator
+        while (uIt.hasNext)
+          finalDependencies0(uIt.next()) match {
+            case Right(trDeps) =>
+              val tIt = trDeps.iterator
+              while (tIt.hasNext)
+                brought.add(tIt.next().clearVersion)
+            case Left(_) =>
+          }
+
+        val b   = Set.newBuilder[Dependency]
+        val fIt = updatedSet.iterator
+        while (fIt.hasNext) {
+          val dep = fIt.next()
+          if (brought.contains(dep.clearVersion))
+            b += dep
+        }
+        b.result()
+      }
     }
-    b.result()
   }
 
   // Lazy val here was a performance issue
@@ -2250,30 +2315,38 @@ object Resolution {
       if (nextDeps == dependencySet.set) dependencySet
       else dependencySet.setValues(nextDeps)
 
-    copyWithCache(
-      dependencySet = nextDepSet,
-      conflicts = newConflictsSet
+    if (
+      (nextDepSet eq dependencySet) && newConflictsSet == conflicts && finalDependenciesCache0.isEmpty
     )
+      this
+    else
+      copyWithCache(
+        dependencySet = nextDepSet,
+        conflicts = newConflictsSet
+      )
   }
 
-  /** If no module info is missing, the next state of the resolution, which can be immediately
-    * calculated. Else, the current resolution.
-    */
   @tailrec
-  final def nextIfNoMissing: Resolution = {
+  private[core] final def nextIfNoMissingWithDone: (Resolution, Boolean) = {
     val missing = missingFromCache
 
     if (missing.isEmpty) {
       val next0 = nextNoMissingUnsafe
 
       if (next0.dependencySet == dependencySet && next0.conflicts == conflicts)
-        next0
+        (next0, true)
       else
-        next0.nextIfNoMissing
+        next0.nextIfNoMissingWithDone
     }
     else
-      this
+      (this, false)
   }
+
+  /** If no module info is missing, the next state of the resolution, which can be immediately
+    * calculated. Else, the current resolution.
+    */
+  final def nextIfNoMissing: Resolution =
+    nextIfNoMissingWithDone._1
 
   /** Required modules for the dependency management of `project`.
     */
