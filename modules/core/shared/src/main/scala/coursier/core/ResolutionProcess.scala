@@ -208,8 +208,13 @@ sealed abstract class ResolutionProcess extends Product with Serializable {
               // form a cycle. Add one of them, to break it. Resolution later reports the
               // cycles in parent POMs as errors.
               loop(res.addToProjectCache0(remainingSuccesses.head), remainingSuccesses.tail)
-            else
-              (res, remainingSuccesses, depMgmtMissing)
+            else {
+              val lookahead = res.lookaheadDepMgmtMissing(remainingSuccesses, remainingModVers)
+              val allMissing =
+                if (lookahead.isEmpty) depMgmtMissing
+                else depMgmtMissing ++ lookahead
+              (res, remainingSuccesses, allMissing)
+            }
           }
         }
       }

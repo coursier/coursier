@@ -1732,6 +1732,24 @@ object Resolution {
         else finalDependenciesCache ++ finalDependenciesCache0.asScala
     )
 
+  private def withExtraAndForceProperties(
+    p: Project,
+    hasExtraOrForceProps: Boolean,
+    forcePropKeys: Set[String],
+    forcePropVec: Vector[(String, String)]
+  ): Project =
+    if (!hasExtraOrForceProps) p
+    else
+      p.copy(
+        properties = LazyProperties.merge(
+          Seq(
+            extraProperties,
+            LazyProperties.filterKeysNotIn(p.properties, forcePropKeys),
+            forcePropVec
+          )
+        )
+      )
+
   def addToProjectCache0(
     projects: (Resolution.ModuleVersionConstraint, (ArtifactSource, Project))*
   ): Resolution = {
@@ -1759,17 +1777,7 @@ object Resolution {
         projectCache0 ++ projects.map {
           case (modVer, (s, p)) =>
             val pWithProps =
-              if (!hasExtraOrForceProps) p
-              else
-                p.copy(
-                  properties = LazyProperties.merge(
-                    Seq(
-                      extraProperties,
-                      LazyProperties.filterKeysNotIn(p.properties, forcePropKeys),
-                      forcePropVec
-                    )
-                  )
-                )
+              withExtraAndForceProperties(p, hasExtraOrForceProps, forcePropKeys, forcePropVec)
             val p0 = withDependencyManagement(pWithProps)
             (modVer, (s, p0))
         }
@@ -2352,12 +2360,21 @@ object Resolution {
     */
   def dependencyManagementRequirements0(
     project: Project
+  ): Set[ModuleVersionConstraint] =
+    dependencyManagementRequirementsWithLookup(
+      project,
+      k => projectCache0.get(k).map(_._2)
+    )
+
+  private def dependencyManagementRequirementsWithLookup(
+    project: Project,
+    projectLookup: ModuleVersionConstraint => Option[Project]
   ): Set[ModuleVersionConstraint] = {
 
     val needsParent =
       project.parent0.exists {
         par0 =>
-          val parentFound = projectCache0.contains(par0) || errorCache.contains(par0)
+          val parentFound = projectLookup(par0).isDefined || errorCache.contains(par0)
           !parentFound
       }
 
@@ -2372,7 +2389,7 @@ object Resolution {
         Set.empty
       else {
         val parentProperties0 = LazyProperties.merge(
-          parents(project, k => projectCache0.get(k).map(_._2))
+          parents(project, projectLookup)
             .map(_.properties)
         )
 
@@ -2453,6 +2470,164 @@ object Resolution {
         }
       }
     }
+  }
+
+  /** Discover additional missing dependency-management modules for pending projects whose parent
+    * chain is already fetched (in `projectCache0`, `pending`, or `errorCache`) — since imported
+    * BOMs never contribute properties — as well as property-free top-level imports of pending
+    * projects whose parent is still unfetched. This lets `ResolutionProcess` fetch them in the
+    * current round instead of waiting for parent BOMs to finish first.
+    */
+  private[core] def lookaheadDepMgmtMissing(
+    remainingSuccesses: Seq[(ModuleVersionConstraint, (ArtifactSource, Project))],
+    remainingModVers: Set[ModuleVersionConstraint]
+  ): Set[ModuleVersionConstraint] = {
+    val extra = Set.newBuilder[ModuleVersionConstraint]
+
+    def addIfMissing(mv: ModuleVersionConstraint): Unit =
+      if (
+        !projectCache0.contains(mv) &&
+        !errorCache.contains(mv) &&
+        !remainingModVers.contains(mv)
+      )
+        extra += mv
+
+    def collectLiteralImports(seq: Seq[(Variant, Dependency)]): Unit = {
+      val it = seq.iterator
+      while (it.hasNext) {
+        val (v, dep) = it.next()
+        if (isImport(v, dep) && !dep.module.hasProperties) {
+          val vStr = dep.versionConstraint.asString
+          if (vStr.nonEmpty && vStr.indexOf("${") < 0 && vStr == vStr.trim)
+            addIfMissing(dep.moduleVersionConstraint)
+        }
+      }
+    }
+
+    var pendingParentCandidates: mutable.ArrayBuffer[(Project, ModuleVersionConstraint)] = null
+    val scanIt = remainingSuccesses.iterator
+    while (scanIt.hasNext) {
+      val (_, (_, rawProj)) = scanIt.next()
+      rawProj.parent0 match {
+        case Some(par) if !projectCache0.contains(par) && !errorCache.contains(par) =>
+          val hasDirectImportCandidate =
+            rawProj.dependencies0.exists(vd => mightBeImport(vd._1, vd._2)) ||
+            rawProj.dependencyManagement0.exists(vd => mightBeImport(vd._1, vd._2))
+          if (remainingModVers.contains(par)) {
+            if (hasDirectImportCandidate || rawProj.profiles.nonEmpty) {
+              if (pendingParentCandidates == null)
+                pendingParentCandidates =
+                  new mutable.ArrayBuffer[(Project, ModuleVersionConstraint)](4)
+              pendingParentCandidates += ((rawProj, par))
+            }
+          }
+          else if (hasDirectImportCandidate) {
+            collectLiteralImports(rawProj.dependencies0)
+            collectLiteralImports(rawProj.dependencyManagement0)
+          }
+        case _ =>
+      }
+    }
+
+    if (pendingParentCandidates != null) {
+      val pendingMap = new java.util.HashMap[ModuleVersionConstraint, Project](
+        remainingSuccesses.size * 2
+      )
+      val sIt = remainingSuccesses.iterator
+      while (sIt.hasNext) {
+        val (k, (_, p)) = sIt.next()
+        pendingMap.put(k, p)
+      }
+
+      val hasExtraOrForceProps = extraProperties.nonEmpty || forceProperties.nonEmpty
+      val forcePropKeys =
+        if (forceProperties.nonEmpty) forceProperties.keySet else Set.empty[String]
+      val forcePropVec = if (forceProperties.nonEmpty) forceProperties.toVector else Vector.empty
+
+      val effectiveCache = new java.util.HashMap[ModuleVersionConstraint, Option[Project]]()
+      val visiting       = new java.util.HashSet[ModuleVersionConstraint]()
+
+      def effectiveProject(k: ModuleVersionConstraint): Option[Project] =
+        projectCache0.get(k) match {
+          case Some((_, p)) => Some(p)
+          case None =>
+            val cached = effectiveCache.get(k)
+            if (cached != null) cached
+            else {
+              val raw = pendingMap.get(k)
+              if (raw == null || !visiting.add(k)) None
+              else {
+                val resOpt: Option[Project] = raw.parent0 match {
+                  case Some(par) if !errorCache.contains(par) && effectiveProject(par).isEmpty =>
+                    None
+                  case _ =>
+                    val pWithProps = withExtraAndForceProperties(
+                      raw,
+                      hasExtraOrForceProps,
+                      forcePropKeys,
+                      forcePropVec
+                    )
+                    val parentProps0 = LazyProperties.merge(
+                      parents(pWithProps, effectiveProject).map(_.properties)
+                    )
+                    val profiles =
+                      if (pWithProps.profiles.isEmpty) Nil
+                      else {
+                        val approxProperties =
+                          LazyProperties.merge(parentProps0, projectProperties(pWithProps))
+                        profiles0(
+                          pWithProps,
+                          approxProperties.toMap,
+                          osInfo,
+                          jdkVersion0,
+                          userActivations
+                        )
+                      }
+                    val profileProperties =
+                      if (profiles.isEmpty) Nil
+                      else LazyProperties.mergeLayerMaps(profiles.map(_.properties))
+                    val ownProps =
+                      if (profileProperties.isEmpty) pWithProps.properties
+                      else LazyProperties.merge(pWithProps.properties, profileProperties)
+                    val retainedParentProps =
+                      pWithProps.parent0.flatMap(effectiveProject).map(_.properties)
+                    val effectiveProps = retainedParentProps match {
+                      case None     => ownProps
+                      case Some(pp) => LazyProperties.merge(pp, ownProps)
+                    }
+                    Some(pWithProps.copy(properties = effectiveProps))
+                }
+                visiting.remove(k)
+                effectiveCache.put(k, resOpt)
+                resOpt
+              }
+            }
+        }
+
+      var idx = 0
+      while (idx < pendingParentCandidates.length) {
+        val (rawProj, par) = pendingParentCandidates(idx)
+        if (effectiveProject(par).isDefined) {
+          val pWithProps = withExtraAndForceProperties(
+            rawProj,
+            hasExtraOrForceProps,
+            forcePropKeys,
+            forcePropVec
+          )
+          val reqs = dependencyManagementRequirementsWithLookup(pWithProps, effectiveProject)
+          val rIt  = reqs.iterator
+          while (rIt.hasNext)
+            addIfMissing(rIt.next())
+        }
+        else {
+          collectLiteralImports(rawProj.dependencies0)
+          collectLiteralImports(rawProj.dependencyManagement0)
+        }
+        idx += 1
+      }
+    }
+
+    extra.result()
   }
 
   private def mightBeImportConfig(config: Configuration): Boolean =
