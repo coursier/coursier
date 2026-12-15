@@ -681,9 +681,9 @@ object FetchTests extends TestSuite {
         "sh/almond/scala-interpreter_2.12.8/0.2.2/scala-interpreter_2.12.8-0.2.2.jar",
         "sh/almond/scala-kernel-api_2.12.8/0.2.2/scala-kernel-api_2.12.8-0.2.2.jar",
         "sh/almond/scala-kernel_2.12.8/0.2.2/scala-kernel_2.12.8-0.2.2.jar"
-      ).map("https://repo1.maven.org/maven2/" + _)
+      )
 
-      val urls = l.map(_._1.url).sorted
+      val urls = l.map(_._1.url).map(TestUtil.centralRelativePath).sorted
       assert(urls == expectedUrls)
     }
 

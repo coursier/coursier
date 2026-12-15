@@ -3,10 +3,28 @@ package coursier.cli
 import java.io.{File, FileWriter}
 import java.nio.file.Files
 
+import coursier.Repositories
 import coursier.util.StringInterpolators._
 import scala.util.control.NonFatal
 
 object TestUtil {
+
+  /** `url` relative to Maven Central, when it points to it
+    *
+    * When `CI` is set, the default repositories have the Google Cloud Storage mirror of Maven
+    * Central before Maven Central itself (see `Repositories.hardCodedDefaultRepositories`). Which
+    * of the two an artifact comes from then depends on the cache content, as files already in the
+    * cache are looked for in all repositories first, so both are accepted then.
+    */
+  def centralRelativePath(url: String): String = {
+    val roots =
+      if (System.getenv("CI") == null) Seq(Repositories.central.root)
+      else Seq(Repositories.central.root, Repositories.centralGcs.root)
+    roots
+      .map(_ + "/")
+      .collectFirst { case root if url.startsWith(root) => url.stripPrefix(root) }
+      .getOrElse(url)
+  }
 
   def withFile(
     content: String = "",

@@ -490,15 +490,16 @@ object ResolveTests extends TestSuite {
         .unsafeRun(wrapExceptions = true)(using ec)
 
       val output = new String(stdout.toByteArray, StandardCharsets.UTF_8)
-      val expectedOutput =
-        """https://repo1.maven.org/maven2/com/github/alexarchambault/case-app_2.13/2.0.0-M9/case-app_2.13-2.0.0-M9.jar
-          |https://repo1.maven.org/maven2/org/scala-lang/scala-library/2.13.0/scala-library-2.13.0.jar
-          |https://repo1.maven.org/maven2/com/github/alexarchambault/case-app-annotations_2.13/2.0.0-M9/case-app-annotations_2.13-2.0.0-M9.jar
-          |https://repo1.maven.org/maven2/com/github/alexarchambault/case-app-util_2.13/2.0.0-M9/case-app-util_2.13-2.0.0-M9.jar
-          |https://repo1.maven.org/maven2/com/chuusai/shapeless_2.13/2.3.3/shapeless_2.13-2.3.3.jar
-          |""".stripMargin
+      val expectedPaths = Seq(
+        "com/github/alexarchambault/case-app_2.13/2.0.0-M9/case-app_2.13-2.0.0-M9.jar",
+        "org/scala-lang/scala-library/2.13.0/scala-library-2.13.0.jar",
+        "com/github/alexarchambault/case-app-annotations_2.13/2.0.0-M9/case-app-annotations_2.13-2.0.0-M9.jar",
+        "com/github/alexarchambault/case-app-util_2.13/2.0.0-M9/case-app-util_2.13-2.0.0-M9.jar",
+        "com/chuusai/shapeless_2.13/2.3.3/shapeless_2.13-2.3.3.jar"
+      )
 
-      assert(expectedOutput.noCrLf == output.noCrLf)
+      val paths = output.linesIterator.filter(_.nonEmpty).map(TestUtil.centralRelativePath).toSeq
+      assert(paths == expectedPaths)
     }
 
     test("exclude root dependencies") {
