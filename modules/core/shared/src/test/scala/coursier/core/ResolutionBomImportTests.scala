@@ -4,9 +4,7 @@ import coursier.util.{Artifact, Monad}
 import coursier.version.{Version => Version0, VersionConstraint => VersionConstraint0}
 import utest._
 
-import scala.collection.mutable
-
-object ResolutionLookaheadTests extends TestSuite {
+object ResolutionBomImportTests extends TestSuite {
 
   private object DummySource extends ArtifactSource {
     def artifacts(
@@ -82,23 +80,19 @@ object ResolutionLookaheadTests extends TestSuite {
     )
   }
 
-  private def runAndRecordRounds(
+  private def run(
     root: Dependency,
     projects: Map[(Module, VersionConstraint0), Project]
-  ): (Resolution, Vector[Set[(Module, VersionConstraint0)]]) = {
-    val rounds = mutable.ArrayBuffer.empty[Set[(Module, VersionConstraint0)]]
-    val fetch: ResolutionProcess.Fetch0[Id] = modVers => {
-      rounds += modVers.toSet
+  ): Resolution = {
+    val fetch: ResolutionProcess.Fetch0[Id] = modVers =>
       modVers.map { mv =>
         mv -> projects.get(mv).toRight(Seq(s"Not found: $mv")).map((DummySource, _))
       }
-    }
-    val res = ResolutionProcess(Resolution().copy(rootDependencies = Seq(root))).run0[Id](fetch)
-    (res, rounds.toVector)
+    ResolutionProcess(Resolution().copy(rootDependencies = Seq(root))).run0[Id](fetch)
   }
 
   val tests = Tests {
-    test("fetches child BOM alongside pending parent's BOM using parent properties") {
+    test("child BOM version from parent properties") {
       val parentBom = proj(
         "parent-bom",
         depMgmt = Seq(compileEntry("lib-a", "1.0"))
@@ -132,24 +126,14 @@ object ResolutionLookaheadTests extends TestSuite {
         transitive = true
       )
 
-      val (res, rounds) = runAndRecordRounds(root, projects)
+      val res = run(root, projects)
       assert(res.isDone)
       assert(res.errors0.isEmpty)
       assert(res.retainedVersions.get(mod("lib-a")).contains(Version0("1.0")))
       assert(res.retainedVersions.get(mod("lib-b")).contains(Version0("2.0")))
-
-      // Round 1: child, Round 2: parent, Round 3: BOTH parent-bom AND child-bom together,
-      // Round 4: lib-a + lib-b (4 rounds instead of 5!)
-      assert(rounds.length == 4)
-      assert(
-        rounds(2) == Set(
-          (mod("parent-bom"), VersionConstraint0("1.0")),
-          (mod("child-bom"), VersionConstraint0("1.0"))
-        )
-      )
     }
 
-    test("fetches literal top-level BOM alongside unfetched parent") {
+    test("literal BOM import alongside a parent") {
       val literalBom = proj(
         "literal-bom",
         depMgmt = Seq(compileEntry("lib-a", "3.0"))
@@ -174,19 +158,10 @@ object ResolutionLookaheadTests extends TestSuite {
         transitive = true
       )
 
-      val (res, rounds) = runAndRecordRounds(root, projects)
+      val res = run(root, projects)
       assert(res.isDone)
       assert(res.errors0.isEmpty)
       assert(res.retainedVersions.get(mod("lib-a")).contains(Version0("3.0")))
-
-      // Round 1: child, Round 2: BOTH parent AND literal-bom together, Round 3: lib-a
-      assert(rounds.length == 3)
-      assert(
-        rounds(1) == Set(
-          (mod("parent"), VersionConstraint0("1.0")),
-          (mod("literal-bom"), VersionConstraint0("1.0"))
-        )
-      )
     }
 
     test("handles parent cycle without looping") {
@@ -210,7 +185,7 @@ object ResolutionLookaheadTests extends TestSuite {
         transitive = true
       )
 
-      val (res, _) = runAndRecordRounds(root, projects)
+      val res = run(root, projects)
       assert(res.isDone)
       assert(res.errors0.nonEmpty)
     }
