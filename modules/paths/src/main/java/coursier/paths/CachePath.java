@@ -28,11 +28,32 @@ public class CachePath {
 
     private static boolean throwExceptions = Boolean.getBoolean("coursier.cache.throw-exceptions");
 
+    private static final boolean[] UNSAFE_ASCII = new boolean[129];
+    static {
+        String unsafe = " %$&+,:;=?@<>#%";
+        for (int i = 0; i < unsafe.length(); i++) {
+            UNSAFE_ASCII[unsafe.charAt(i)] = true;
+        }
+    }
+
     // based on https://stackoverflow.com/questions/4571346/how-to-encode-url-to-avoid-special-characters-in-java/4605848#4605848
     // '/' was removed from the unsafe list
     private static String escape(String input) {
-        StringBuilder resultStr = new StringBuilder();
-        for (char ch : input.toCharArray()) {
+        int len = input.length();
+        int firstUnsafe = -1;
+        for (int i = 0; i < len; i++) {
+            if (isUnsafe(input.charAt(i))) {
+                firstUnsafe = i;
+                break;
+            }
+        }
+        if (firstUnsafe < 0) {
+            return input;
+        }
+        StringBuilder resultStr = new StringBuilder(len + 16);
+        resultStr.append(input, 0, firstUnsafe);
+        for (int i = firstUnsafe; i < len; i++) {
+            char ch = input.charAt(i);
             if (isUnsafe(ch)) {
                 resultStr.append('%');
                 resultStr.append(toHex(ch / 16));
@@ -49,7 +70,7 @@ public class CachePath {
     }
 
     private static boolean isUnsafe(char ch) {
-        return ch > 128 || " %$&+,:;=?@<>#%".indexOf(ch) >= 0;
+        return ch > 128 || UNSAFE_ASCII[ch];
     }
 
     public static File localFile(String url, File cache, String user, boolean localArtifactsShouldBeCached) throws MalformedURLException {
@@ -67,12 +88,12 @@ public class CachePath {
             }
         }
 
-        String[] split = url.split(":", 2);
-        if (split.length != 2)
+        int colonIdx = url.indexOf(':');
+        if (colonIdx < 0)
             throw new MalformedURLException("No protocol found in URL " + url);
 
-        String protocol = split[0];
-        String remaining = split[1];
+        String protocol = url.substring(0, colonIdx);
+        String remaining = url.substring(colonIdx + 1);
 
         if (remaining.startsWith("///"))
             remaining = remaining.substring("///".length());
@@ -85,8 +106,12 @@ public class CachePath {
             // keeping directory content in .directory files
             remaining = remaining + ".directory";
 
-        while (remaining.startsWith("/"))
-            remaining = remaining.substring(1);
+        int leadingSlashes = 0;
+        int remLen = remaining.length();
+        while (leadingSlashes < remLen && remaining.charAt(leadingSlashes) == '/')
+            leadingSlashes++;
+        if (leadingSlashes > 0)
+            remaining = remaining.substring(leadingSlashes);
 
         String userPart = "";
         if (user != null)
