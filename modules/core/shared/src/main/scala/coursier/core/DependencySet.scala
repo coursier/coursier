@@ -2,7 +2,6 @@ package coursier.core
 
 import coursier.core.DependencySet.Sets
 
-import scala.collection.compat._
 import scala.collection.immutable.IntMap
 
 final class DependencySet private (
@@ -53,18 +52,44 @@ final class DependencySet private (
     set.contains(dependency)
   }
 
-  def covers(dependency: Dependency): Boolean = {
-    val dep0 = dependency.clearExclusions
-    val set  = grouped.getOrElse(dep0, Sets.empty[Dependency])
-    set.covers(
-      dependency,
-      _.minimizedExclusions.size(),
-      (a, b) => a.minimizedExclusions.subsetOf(b.minimizedExclusions)
-    )
-  }
+  def covers(dependency: Dependency): Boolean =
+    if (grouped.isEmpty) false
+    else if (set.contains(dependency)) true
+    else {
+      val dep0 = dependency.clearExclusions
+      grouped.get(dep0) match {
+        case None => false
+        case Some(groupSet) =>
+          groupSet.covers(
+            dependency,
+            _.minimizedExclusions.size(),
+            (a, b) => a.minimizedExclusions.subsetOf(b.minimizedExclusions)
+          )
+      }
+    }
 
   def add(dependency: Dependency): DependencySet =
-    add(Seq(dependency))
+    if (set.contains(dependency)) this
+    else {
+      val dep0 = dependency.clearExclusions
+      val m = grouped.get(dep0) match {
+        case None =>
+          grouped + (dep0 -> Sets.empty[Dependency].add(
+            dependency,
+            _.minimizedExclusions.size(),
+            (a, b) => a.minimizedExclusions.subsetOf(b.minimizedExclusions)
+          ))
+        case Some(groupSet) =>
+          val groupSet0 = groupSet.add(
+            dependency,
+            _.minimizedExclusions.size(),
+            (a, b) => a.minimizedExclusions.subsetOf(b.minimizedExclusions)
+          )
+          if (groupSet eq groupSet0) grouped
+          else grouped + (dep0 -> groupSet0)
+      }
+      new DependencySet(set + dependency, m)
+    }
 
   def add(dependency: Iterable[Dependency]): DependencySet =
     addNoCheck(dependency.filter(!set(_)))
@@ -162,9 +187,17 @@ object DependencySet {
 
     def covers(t: T, size: T => Int, subsetOf: (T, T) => Boolean): Boolean =
       contains(t) || {
-        val n = size(t)
-        required.view.filterKeys(_ <= n).iterator.flatMap(_._2.iterator).exists {
-          s0 => subsetOf(s0, t)
+        if (required.isEmpty) false
+        else {
+          val n  = size(t)
+          val it = required.iterator
+          var ok = false
+          while (!ok && it.hasNext) {
+            val (k, vs) = it.next()
+            if (k <= n)
+              ok = vs.exists(subsetOf(_, t))
+          }
+          ok
         }
       }
 
@@ -172,8 +205,14 @@ object DependencySet {
 
       val n = size(s)
 
-      val subsetOpt = required.view.filterKeys(_ <= n).iterator.flatMap(_._2.iterator).find {
-        s0 => subsetOf(s0, s)
+      var subsetOpt: Option[T] = None
+      if (required.nonEmpty) {
+        val it = required.iterator
+        while (subsetOpt.isEmpty && it.hasNext) {
+          val (k, vs) = it.next()
+          if (k <= n)
+            subsetOpt = vs.find(subsetOf(_, s))
+        }
       }
 
       subsetOpt match {

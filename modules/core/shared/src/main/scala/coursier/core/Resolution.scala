@@ -13,7 +13,6 @@ import dataclass.{data, since}
 import java.util.concurrent.ConcurrentHashMap
 import scala.annotation.tailrec
 import scala.collection.compat._
-import scala.collection.compat.immutable.LazyList
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
 import java.util.concurrent.atomic.AtomicReferenceArray
@@ -1673,7 +1672,14 @@ object Resolution {
 
   private def finalDependencies0(dep: Dependency): Either[DependencyError, Seq[Dependency]] =
     if (dep.transitive) {
-      val deps = finalDependenciesCache.getOrElse(dep, finalDependenciesCache0.get(dep))
+      val deps =
+        if (finalDependenciesCache.isEmpty)
+          finalDependenciesCache0.get(dep)
+        else
+          finalDependenciesCache.get(dep) match {
+            case Some(d) => d
+            case None    => finalDependenciesCache0.get(dep)
+          }
 
       if (deps == null)
         projectCache0.get(dep.moduleVersionConstraint) match {
@@ -1752,18 +1758,19 @@ object Resolution {
   ): Dependency = {
     var dep0 = dep
     if (withRetainedVersions)
-      dep0 = dep0.copy(
-        versionConstraint = (if (loose) retainedVersionsLoose else retainedVersions)
-          .get(dep0.module)
-          .map(v => VersionConstraint0.fromVersion(v))
-          .getOrElse(dep0.versionConstraint)
-      )
+      (if (loose) retainedVersionsLoose else retainedVersions).get(dep0.module) match {
+        case Some(v) =>
+          val newVer = VersionConstraint0.fromVersion(v)
+          if (newVer != dep0.versionConstraint)
+            dep0 = dep0.copy(versionConstraint = newVer)
+        case None =>
+      }
     else if (withReconciledVersions)
-      dep0 = dep0.copy(
-        versionConstraint = reconciledVersions
-          .get(dep0.module)
-          .getOrElse(dep0.versionConstraint)
-      )
+      reconciledVersions.get(dep0.module) match {
+        case Some(newVer) if newVer != dep0.versionConstraint =>
+          dep0 = dep0.copy(versionConstraint = newVer)
+        case _ =>
+      }
     if (withFallbackConfig)
       dep0 = Resolution.fallbackConfigIfNecessary(
         dep0,
@@ -2655,61 +2662,90 @@ object Resolution {
     keepOverrides: Boolean,
     keepReconciledVersions: Boolean
   ): Seq[Dependency] = {
-
-    def helper(deps: List[Dependency], done: DependencySet): LazyList[Dependency] =
-      deps match {
-        case Nil => LazyList.empty
-        case h :: t =>
-          val h0 = if (keepOverrides) h else h.clearOverrides
-          if (done.covers(h0))
-            helper(t, done)
-          else {
-            lazy val done0 = done.add(h0)
-            val todo = dependenciesOf0(
-              h,
-              withRetainedVersions = false,
-              withReconciledVersions = true,
-              withFallbackConfig = true
-            )
-              .toOption
-              .getOrElse(Nil)
-              // filtering with done0 rather than done for some cycles (dependencies having themselves as dependency)
-              .filter(!done0.covers(_))
-            val t0 =
-              if (todo.isEmpty) t
-              else t ::: todo.toList
-            h0 #:: helper(t0, done0)
-          }
-      }
-
     val (_, updatedRootDependencies, _) = merge0(
       processedRootDependencies,
       forceVersions0,
       reconciliation0,
       preserveOrder = true
     )
-    val rootDeps = updatedRootDependencies
-      .map(withDefaultConfig(_, defaultConfiguration))
-      .map(dep =>
+
+    val queue  = new java.util.ArrayDeque[Dependency](updatedRootDependencies.size)
+    val rootIt = updatedRootDependencies.iterator
+    while (rootIt.hasNext) {
+      val dep0 = withDefaultConfig(rootIt.next(), defaultConfiguration)
+      queue.addLast(
         updated(
-          dep,
+          dep0,
           withRetainedVersions = false,
           withReconciledVersions = true,
-          withFallbackConfig = true
-        )
-      )
-      .toList
-
-    helper(rootDeps, DependencySet.empty)
-      .map { dep =>
-        updated(
-          dep,
-          withRetainedVersions = !keepReconciledVersions,
-          withReconciledVersions = keepReconciledVersions,
           withFallbackConfig = false
         )
+      )
+    }
+
+    val seenRaw             = new java.util.HashSet[Dependency]
+    var done                = DependencySet.empty
+    val res                 = Vector.newBuilder[Dependency]
+    val emptyConfigSelector = VariantSelector.ConfigurationBased(Configuration.empty)
+
+    while (!queue.isEmpty) {
+      val rawH  = queue.pollFirst()
+      val rawH0 = if (keepOverrides) rawH else rawH.clearOverrides
+      if (seenRaw.add(rawH0)) {
+        val h0 = Resolution.fallbackConfigIfNecessary(
+          rawH0,
+          configsOf(rawH0),
+          defaultConfiguration,
+          defaultVariantAttributes
+        )
+        if (!done.covers(h0)) {
+          done = done.add(h0)
+          res += updated(
+            h0,
+            withRetainedVersions = !keepReconciledVersions,
+            withReconciledVersions = keepReconciledVersions,
+            withFallbackConfig = false
+          )
+
+          // Query finalDependencies0 with rawH (before fallback config resolution) when possible
+          // so we hit finalDependenciesCache populated during resolution, avoiding recomputation.
+          val lookupDep =
+            if (
+              h0.variantSelector == rawH0.variantSelector ||
+              (h0.variantSelector != emptyConfigSelector &&
+              (finalDependenciesCache.contains(rawH) || finalDependenciesCache0.containsKey(rawH)))
+            )
+              rawH
+            else {
+              val h = if (keepOverrides) h0 else rawH.copy(variantSelector = h0.variantSelector)
+              if (
+                h0.variantSelector == emptyConfigSelector ||
+                finalDependenciesCache.contains(h)
+              )
+                h
+              else
+                rawH
+            }
+
+          finalDependencies0(lookupDep) match {
+            case Right(children) if children.nonEmpty =>
+              val childIt = children.iterator
+              while (childIt.hasNext)
+                queue.addLast(
+                  updated(
+                    childIt.next(),
+                    withRetainedVersions = false,
+                    withReconciledVersions = true,
+                    withFallbackConfig = false
+                  )
+                )
+            case _ =>
+          }
+        }
       }
-      .toVector
+    }
+
+    res.result()
   }
 
   def orderedDependencies: Seq[Dependency] =
