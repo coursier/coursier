@@ -9,6 +9,12 @@ import coursier.version.VersionConstraint
 
 object TestUtil {
 
+  /** Environment removing `CI`, for commands expecting the default repositories to fetch from Maven
+    * Central, as the Google Cloud Storage mirror of Maven Central comes before it when `CI` is set
+    * (os-lib removes the variables whose value is `null`)
+    */
+  val withoutCi: Map[String, String] = Map("CI" -> null)
+
   def withTempDir[T](testCode: File => T): T =
     withTempDir("coursier-cli-test")(testCode)
 

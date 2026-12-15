@@ -8,6 +8,11 @@ In the CLI and the high level API, the default repositories are
 
 (Only Maven Central from Scala.JS.)
 
+When the `CI` environment variable is set, the
+[Google Cloud Storage mirror of Maven Central](https://storage-download.googleapis.com/maven-central/index.html)
+(`https://maven-central.storage-download.googleapis.com/maven2`, `gcs` on the command-line)
+is added right before Maven Central, on the JVM.
+
 These can be changed via the `COURSIER_REPOSITORIES` environment variable,
 which should contain a list of repositories, separated by `|`. Repositories
 are parsed the same way as the `-r` option in the CLI, like
