@@ -862,26 +862,38 @@ object Resolution {
     if (dep.optional0.contains(false)) dep.copy(optional0 = None)
     else dep
 
+  private def withMinimizedExclusions(
+    dependencies: Seq[(Variant, Dependency)],
+    minimizedExclusions: MinimizedExclusions
+  ): Seq[(Variant, Dependency)] =
+    if (minimizedExclusions.isEmpty)
+      dependencies
+    else if (minimizedExclusions == MinimizedExclusions.one)
+      Nil
+    else {
+      val b  = Vector.newBuilder[(Variant, Dependency)]
+      val it = dependencies.iterator
+      while (it.hasNext) {
+        val configDep @ (config, dep) = it.next()
+        if (minimizedExclusions(dep.module.organization, dep.module.name)) {
+          val newExcl = dep.minimizedExclusions.join(minimizedExclusions)
+          b += (
+            if (newExcl eq dep.minimizedExclusions) configDep
+            else config -> dep.copy(minimizedExclusions = newExcl)
+          )
+        }
+      }
+      b.result()
+    }
+
   /** Filters `dependencies` with `exclusions`.
     */
   def withExclusions0(
     dependencies: Seq[(Variant, Dependency)],
     exclusions: Set[(Organization, ModuleName)]
-  ): Seq[(Variant, Dependency)] = {
-    val minimizedExclusions = MinimizedExclusions(exclusions)
-
-    dependencies
-      .filter {
-        case (_, dep) =>
-          minimizedExclusions(dep.module.organization, dep.module.name)
-      }
-      .map {
-        case configDep @ (config, dep) =>
-          val newExcl = dep.minimizedExclusions.join(minimizedExclusions)
-          if (dep.minimizedExclusions == newExcl) configDep
-          else config -> dep.copy(minimizedExclusions = newExcl)
-      }
-  }
+  ): Seq[(Variant, Dependency)] =
+    if (exclusions.isEmpty) dependencies
+    else withMinimizedExclusions(dependencies, MinimizedExclusions(exclusions))
 
   @deprecated("Use withExclusions0 instead", "2.1.25")
   def withExclusions(
@@ -1114,7 +1126,8 @@ object Resolution {
     configurationsOrVariantOrError match {
       case Left(err) => Left(err)
       case Right(configurationsOrVariant0) =>
-        if (project.dependencies0.isEmpty) Right(Nil)
+        val fromExclusions = from.minimizedExclusions
+        if (project.dependencies0.isEmpty || fromExclusions == MinimizedExclusions.one) Right(Nil)
         else {
           val withProvidedOpt =
             if (keepProvidedDependencies) Some(Configuration.provided)
@@ -1195,24 +1208,22 @@ object Resolution {
             }
             val properties = projectWithProperties.properties.toMap
 
-            val rawDeps = withExclusions0(
-              // 2.1 & 2.2
-              depsWithDependencyManagement0(
-                // 1.7
-                candidateDeps,
-                properties,
-                Option.when(enableDependencyOverrides)(from.overridesMap),
-                projectWithProperties.overrides,
-                forceDepMgmtVersions = forceDepMgmtVersions,
-                ignoreOptionalFromDepMgmt = ignoreOptionalFromDepMgmt,
-                keepVariant = keepVariant
-              ),
-              from.minimizedExclusions.toSet()
+            // 2.1 & 2.2
+            val rawDeps = depsWithDependencyManagement0(
+              // 1.7
+              candidateDeps,
+              properties,
+              Option.when(enableDependencyOverrides)(from.overridesMap),
+              projectWithProperties.overrides,
+              forceDepMgmtVersions = forceDepMgmtVersions,
+              ignoreOptionalFromDepMgmt = ignoreOptionalFromDepMgmt,
+              keepVariant = keepVariant
             )
 
-            val fromIsOptional = from.optional0.contains(true)
-            val b              = Vector.newBuilder[Dependency]
-            val it             = rawDeps.iterator
+            val fromExclusionsEmpty = fromExclusions.isEmpty
+            val fromIsOptional      = from.optional0.contains(true)
+            val b                   = Vector.newBuilder[Dependency]
+            val it                  = rawDeps.iterator
             while (it.hasNext) {
               val (variant0, dep0) = it.next()
               // Dependencies from Maven verify
@@ -1263,17 +1274,31 @@ object Resolution {
                     }
                 }
 
-              if (keepDep) {
+              if (
+                keepDep &&
+                (fromExclusionsEmpty || fromExclusions(dep0.module.organization, dep0.module.name))
+              ) {
                 val newOptional =
                   if (fromIsOptional && !dep0.optional0.contains(true)) Some(true)
                   else if (dep0.optional0.contains(false)) None
                   else dep0.optional0
+                val newExcl =
+                  if (fromExclusionsEmpty) dep0.minimizedExclusions
+                  else dep0.minimizedExclusions.join(fromExclusions)
 
                 val dep =
-                  if (newOptional == dep0.optional0 && newSelector == dep0.variantSelector)
+                  if (
+                    newOptional == dep0.optional0 &&
+                    newSelector == dep0.variantSelector &&
+                    (newExcl eq dep0.minimizedExclusions)
+                  )
                     dep0
                   else
-                    dep0.copy(optional0 = newOptional, variantSelector = newSelector)
+                    dep0.copy(
+                      optional0 = newOptional,
+                      variantSelector = newSelector,
+                      minimizedExclusions = newExcl
+                    )
                 b += dep
               }
             }
