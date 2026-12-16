@@ -301,11 +301,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        OS: ["ubuntu-latest", "macos-15"]
+        OS: ["ubuntu-latest", "macos-15", "windows-latest"]
     env:
       NATIVE_TESTS: "__:CsScalaNativeTests.testForked"
       NATIVE_CLI: "cli.native.nativeLink"
+      # Windows binaries are linked with llvm-mingw (see CsScalaNativeToolchain in mill-build)
+      LLVM_MINGW: "20261215"
+      LLVM_MINGW_SHA256: "3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797"
     steps:
+    - name: Don't convert LF to CRLF during checkout
+      if: runner.os == 'Windows'
+      run: |
+        git config --global core.autocrlf false
+        git config --global core.eol lf
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
@@ -315,16 +323,36 @@ jobs:
         job: ${{ runner.os }}-${{ runner.arch }}
         ignoreMatrix: true
         cacheMode: read
-    # HTTP goes through libcurl on Linux and macOS (macOS ships it)
+    # HTTP goes through libcurl on Linux and macOS (macOS ships it), WinHTTP on Windows
     - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
       if: runner.os == 'Linux'
+    # zlib, that Scala Native's java.util.zip needs, from the MSYS2 installation of the runners
+    - name: Install zlib
+      if: runner.os == 'Windows'
+      run: C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-zlib"
+    - name: Install llvm-mingw
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        tmp="$(cygpath -u "$RUNNER_TEMP")"
+        name="llvm-mingw-$LLVM_MINGW-ucrt-x86_64"
+        curl -fsSL --retry 5 -o "$tmp/$name.zip" \
+          "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW/$name.zip"
+        echo "$LLVM_MINGW_SHA256  $tmp/$name.zip" | sha256sum -c -
+        # no unzip in Git Bash
+        7z x -y -bso0 -bsp0 "-o$(cygpath -w "$tmp")" "$(cygpath -w "$tmp/$name.zip")"
+        echo "COURSIER_MINGW_TOOLCHAIN=$(cygpath -w "$tmp/$name")" >> "$GITHUB_ENV"
+        echo "COURSIER_MINGW_PREFIX=C:\\msys64\\ucrt64" >> "$GITHUB_ENV"
     # On pull requests, only the tasks affected by the changes run, see the script
     - name: Snapshot test inputs at the base commit
       run: .github/scripts/selective-tests.sh prepare "$NATIVE_TESTS" "$NATIVE_CLI"
+      shell: bash
       env:
         SELECTIVE_TESTS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
     - run: .github/scripts/selective-tests.sh run "$NATIVE_TESTS"
+      shell: bash
     - run: .github/scripts/selective-tests.sh run "$NATIVE_CLI"
+      shell: bash
 
   interface-test:
     needs: scala-versions
