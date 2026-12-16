@@ -6,7 +6,8 @@ import mill._, mill.scalalib._, mill.scalanativelib._
 /** The Scala Native modules are all built with Scala 3 only, and aren't cross-built, like the
   * Scala.js ones (see [[CsScalaJsModule]]).
   */
-trait CsScalaNativeModule extends ScalaNativeModule with CsScala3Module {
+trait CsScalaNativeModule extends ScalaNativeModule with CsScala3Module
+    with CsScalaNativeToolchain {
   def scalaNativeVersion  = ScalaVersions.scalaNative
   def scalacPluginMvnDeps = Task(super[ScalaNativeModule].scalacPluginMvnDeps())
   // --release only makes sense when targetting the JVM, and Scala Native's javalib

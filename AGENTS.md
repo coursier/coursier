@@ -81,6 +81,13 @@ Prefer minimal, local, reversible changes and follow existing patterns.
     `nativeTests`, which runs the GraalVM native-image CLI tests)
   - HTTP goes through libcurl on Linux and macOS and WinHTTP on Windows, digests through OpenSSL's
     libcrypto, CommonCrypto and BCrypt respectively (all picked at link time, `LinktimeInfo`)
+- Link and run the Scala Native modules for Windows from Linux (the CI runs them on Windows):
+  - `COURSIER_MINGW_TOOLCHAIN=<llvm-mingw dir>` makes them target `x86_64-w64-windows-gnu` with an
+    [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) toolchain, `COURSIER_MINGW_PREFIX=<dir>`
+    adds the `include`/`lib` of zlib (the `ucrt64` dir of MSYS2's `mingw-w64-ucrt-x86_64-zlib`)
+  - `COURSIER_NATIVE_TEST_RUNNER=<wine wrapper>` runs the test binaries through Wine; Wine's
+    WinHTTP differs from Windows' in places, the tests check `TestUtil.underWine` there
+  - these are Mill task inputs: switching them relinks everything
 - Run docker-focused tests:
   - `./mill -i 'docker[_].test.testForked'`
 - Only run the tests affected by local changes (like the CI does for pull requests):
