@@ -291,5 +291,25 @@ object OverridesTests extends TestSuite {
           Some(exclA.join(exclB)))
       }
     }
+
+    test("filterByKeepVariant") {
+      val ov = Overrides(
+        Map(
+          key("org.example", "a") -> values("1.0", config = Configuration.empty),
+          key("org.example", "b") -> values("1.0", config = Configuration.compile),
+          key("org.example", "c") -> values("1.0", config = Configuration.test)
+        )
+      )
+      val all = ov.filterByKeepVariant(_ => true)
+      assert(all eq ov)
+
+      val noTest = ov.filterByKeepVariant {
+        case c: Variant.Configuration => c.configuration != Configuration.test
+        case _                        => false
+      }
+      assert(noTest.contains(key("org.example", "a")))
+      assert(noTest.contains(key("org.example", "b")))
+      assert(!noTest.contains(key("org.example", "c")))
+    }
   }
 }

@@ -555,19 +555,22 @@ object Resolution {
     forceDepMgmtVersions: Boolean,
     keptDependencyManagement: Overrides
   ): Overrides = {
-    val versions = versionsGrouped.collect {
-      case (k, l)
-          if !rawOverrides.contains(k) && l.exists(_._2.versionConstraint.asString.nonEmpty) =>
-        k -> l.map(_._2.versionConstraint.asString).filter(_.nonEmpty)
-    }
+    val versions =
+      if (forceDepMgmtVersions) Map.empty[DependencyManagement.Key, Seq[String]]
+      else
+        versionsGrouped.collect {
+          case (k, l)
+              if !rawOverrides.contains(k) && l.exists(_._2.versionConstraint.asString.nonEmpty) =>
+            k -> l.map(_._2.versionConstraint.asString).filter(_.nonEmpty)
+        }
+    val hasVersions = versions.nonEmpty
     val map = keptDependencyManagement
       .transform {
         case (k, v) =>
-          val clearVersion = !forceDepMgmtVersions &&
-            versions
-              .get(k)
-              .getOrElse(Nil)
-              .exists(_ != v.versionConstraint.asString)
+          val clearVersion = hasVersions && {
+            val vs = versions.getOrElse(k, null)
+            vs != null && vs.exists(_ != v.versionConstraint.asString)
+          }
           val newConfig  = Configuration.empty
           val newVersion = if (clearVersion) VersionConstraint0.empty else v.versionConstraint
           val values =
@@ -623,107 +626,131 @@ object Resolution {
     forceDepMgmtVersions: Boolean,
     ignoreOptionalFromDepMgmt: Boolean,
     keepVariant: Variant => Boolean
-  ): Seq[(Variant, Dependency)] = {
+  ): Seq[(Variant, Dependency)] =
+    if (rawDependencies.isEmpty) Nil
+    else {
+      val propertiesWrapper    = new PropertiesWrapper(properties)
+      val dependencies         = withProperties0(rawDependencies, propertiesWrapper)
+      val overridesOpt         = rawOverridesOpt.map(withProperties(_, propertiesWrapper))
+      val dependencyManagement = withProperties(rawDependencyManagement, propertiesWrapper)
 
-    val propertiesWrapper    = new PropertiesWrapper(properties)
-    val dependencies         = withProperties0(rawDependencies, propertiesWrapper)
-    val overridesOpt         = rawOverridesOpt.map(withProperties(_, propertiesWrapper))
-    val dependencyManagement = withProperties(rawDependencyManagement, propertiesWrapper)
+      // See http://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html#Dependency_Management
 
-    // See http://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html#Dependency_Management
-
-    lazy val versionsGrouped: Map[DependencyManagement.Key, Seq[(Variant, Dependency)]] =
-      dependencies
-        .filter {
-          case (variant, _) =>
-            variant.isEmpty || keepVariant(variant)
-        }
-        .groupBy(_._2.depManagementKey)
-    lazy val keptDependencyManagement = dependencyManagement
-      .filter {
-        case (k, v) =>
-          v.config.isEmpty || keepVariant(Variant.Configuration(v.config))
-      }
-    lazy val dictForOverridesOpt = rawOverridesOpt.map { rawOverrides =>
-      val key = (
-        "dictForOverridesOpt",
-        versionsGrouped,
-        forceDepMgmtVersions,
-        keptDependencyManagement
-      )
-      // Performance hotspot, we repeat this operation with the same inputs so memoisation is beneficial
-      // But `rawOverrides` is typically a large HashMap, so if that were include in the key of a global
-      // cache the equality check before confirming a cache hit is rather large. Instead, we have host
-      // the cache _within_ `rawOverrides`. In practice we get the same instance here for many dependencies
-      // and cache hits are more common that misses.
-      rawOverrides.cached(key)(dictForOverrideMapImpl(
-        rawOverrides,
-        versionsGrouped,
-        forceDepMgmtVersions,
-        keptDependencyManagement
-      ))
-    }
-    val overridesOrEmpty = overridesOpt.getOrElse(Overrides.empty)
-
-    def dict(key: DependencyManagement.Key): Option[DependencyManagement.Values] =
-      overridesOrEmpty.map.getOrElse(key, null) match {
-        case null => dependencyManagement.get(key)
-        case prev =>
-          dependencyManagement.map.getOrElse(key, null) match {
-            case null   => Some(prev)
-            case values => Some(prev.orElse(values))
+      lazy val versionsGrouped: Map[DependencyManagement.Key, Seq[(Variant, Dependency)]] =
+        dependencies
+          .filter {
+            case (variant, _) =>
+              variant.isEmpty || keepVariant(variant)
           }
-      }
-
-    dependencies.map {
-      case (variant0, dep0) =>
-        var variant = variant0
-        var dep     = dep0
-
-        for (mgmtValues <- dict(dep0.depManagementKey)) {
-          val useManagedVersion = mgmtValues.versionConstraint.asString.nonEmpty && (
-            forceDepMgmtVersions ||
-            overridesOpt.isEmpty ||
-            dep.versionConstraint.asString.isEmpty ||
-            overridesOpt.exists(_.contains(dep0.depManagementKey))
+          .groupBy(_._2.depManagementKey)
+      lazy val keptDependencyManagement =
+        dependencyManagement.filterByKeepVariant(keepVariant)
+      lazy val dictForOverridesOpt = rawOverridesOpt.map { rawOverrides =>
+        if (keptDependencyManagement.isEmpty)
+          rawOverrides
+        else {
+          val key = (
+            "dictForOverridesOpt",
+            versionsGrouped,
+            forceDepMgmtVersions,
+            keptDependencyManagement
           )
-          if (useManagedVersion)
-            dep = dep.withVersionConstraintConserve(mgmtValues.versionConstraint)
+          // Performance hotspot, we repeat this operation with the same inputs so memoisation is beneficial
+          // But `rawOverrides` is typically a large HashMap, so if that were include in the key of a global
+          // cache the equality check before confirming a cache hit is rather large. Instead, we have host
+          // the cache _within_ `rawOverrides`. In practice we get the same instance here for many dependencies
+          // and cache hits are more common that misses.
+          rawOverrides.cached(key)(dictForOverrideMapImpl(
+            rawOverrides,
+            versionsGrouped,
+            forceDepMgmtVersions,
+            keptDependencyManagement
+          ))
+        }
+      }
+      val overridesMapOrEmpty = overridesOpt.getOrElse(Overrides.empty).map
+      val depMgmtMap          = dependencyManagement.map
+      val hasOverrides        = overridesOpt.isDefined
+      val nonEmptyDictForOverridesOpt =
+        dictForOverridesOpt.filter(_.nonEmpty)
 
-          if (mgmtValues.minimizedExclusions.nonEmpty) {
-            val newExcl = dep.minimizedExclusions.join(mgmtValues.minimizedExclusions)
-            if (dep.minimizedExclusions != newExcl)
-              dep = dep.copy(minimizedExclusions = newExcl)
+      dependencies.map {
+        case variantDep @ (variant0, dep0) =>
+          var variant      = variant0
+          var newVersion   = dep0.versionConstraint
+          var newExcl      = dep0.minimizedExclusions
+          var newOptional  = dep0.optional0
+          var newOverrides = dep0.overridesMap
+
+          val key           = dep0.depManagementKey
+          val fromOverrides = if (hasOverrides) overridesMapOrEmpty.getOrElse(key, null) else null
+          val fromDepMgmt   = depMgmtMap.getOrElse(key, null)
+          val mgmtValues =
+            if (fromOverrides == null) fromDepMgmt
+            else if (fromDepMgmt == null) fromOverrides
+            else fromOverrides.orElse(fromDepMgmt)
+
+          if (mgmtValues != null) {
+            val useManagedVersion = mgmtValues.versionConstraint.asString.nonEmpty && (
+              forceDepMgmtVersions ||
+              !hasOverrides ||
+              newVersion.asString.isEmpty ||
+              fromOverrides != null
+            )
+            if (useManagedVersion)
+              newVersion = mgmtValues.versionConstraint
+
+            if (mgmtValues.minimizedExclusions.nonEmpty)
+              newExcl = newExcl.join(mgmtValues.minimizedExclusions)
           }
-        }
 
-        for (mgmtValues <- dependencyManagement.get(dep0.depManagementKey)) {
+          if (fromDepMgmt != null) {
+            if (fromDepMgmt.config.nonEmpty && variant.isEmpty)
+              variant = Variant.Configuration(fromDepMgmt.config)
 
-          if (mgmtValues.config.nonEmpty && variant.isEmpty)
-            variant = Variant.Configuration(mgmtValues.config)
-
-          if (
-            !ignoreOptionalFromDepMgmt &&
-            mgmtValues.optional0.contains(true) &&
-            !dep.optional0.contains(true)
-          )
-            dep = dep.copy(optional0 = mgmtValues.optional0)
-        }
-
-        for (dictForOverrides <- dictForOverridesOpt if dictForOverrides.nonEmpty) {
-          // Memoized for the same reason as `dictForOverridesOpt` above: many dependencies
-          // share the same (interned) `overridesMap` instances, making cache hits frequent,
-          // while the merge itself requires a full map copy.
-          val newOverrides = dictForOverrides.cached(("addOverrides", dep.overridesMap)) {
-            Overrides.add(dictForOverrides, dep.overridesMap)
+            if (
+              !ignoreOptionalFromDepMgmt &&
+              fromDepMgmt.optional0.contains(true) &&
+              !newOptional.contains(true)
+            )
+              newOptional = fromDepMgmt.optional0
           }
-          if (dep.overridesMap != newOverrides)
-            dep = dep.copy(overridesMap = newOverrides)
-        }
 
-        (variant, dep)
+          if (nonEmptyDictForOverridesOpt.isDefined) {
+            val dictForOverrides = nonEmptyDictForOverridesOpt.get
+            val updatedOverrides =
+              if (newOverrides.isEmpty) dictForOverrides
+              else
+                // Memoized for the same reason as `dictForOverridesOpt` above: many dependencies
+                // share the same (interned) `overridesMap` instances, making cache hits frequent,
+                // while the merge itself requires a full map copy.
+                dictForOverrides.cached(("addOverrides", newOverrides)) {
+                  Overrides.add(dictForOverrides, newOverrides)
+                }
+            if (newOverrides != updatedOverrides)
+              newOverrides = updatedOverrides
+          }
+
+          val dep =
+            if (
+              newVersion == dep0.versionConstraint &&
+              newExcl == dep0.minimizedExclusions &&
+              newOptional == dep0.optional0 &&
+              newOverrides == dep0.overridesMap
+            )
+              dep0
+            else
+              dep0.copy(
+                versionConstraint = newVersion,
+                minimizedExclusions = newExcl,
+                optional0 = newOptional,
+                overridesMap = newOverrides
+              )
+
+          if ((variant eq variant0) && (dep eq dep0)) variantDep
+          else (variant, dep)
+      }
     }
-  }
 
   @deprecated("Use depsWithDependencyManagement0 instead", "2.1.25")
   def depsWithDependencyManagement(
@@ -1065,148 +1092,194 @@ object Resolution {
 
     val (parents0, parentCycleOpt) = parentsAndCycle(project, projectCache)
 
-    val parentProperties0 = LazyProperties.merge(parents0.map(_.properties))
-
-    val projectWithProperties: Project = withFinalProperties(
-      project.copy(properties = LazyProperties.merge(parentProperties0, project.properties))
-    )
-
     val actualConfigOrError = finalSelector(
       from,
-      if (projectWithProperties.variants.isEmpty)
-        Some(projectWithProperties.configurations.keySet)
+      if (project.variants.isEmpty)
+        Some(project.configurations.keySet)
       else
         None,
       defaultConfiguration,
       defaultAttributes
     )
 
-    val project0 = actualConfigOrError match {
-      case Right(attr: VariantSelector.AttributesBased) =>
-        projectWithProperties.copy(
-          dependencies0 = projectWithProperties.dependencies0.map {
-            case (v: Variant.Attributes, dep) =>
-              val variantSelectorOverride = dep.variantSelector match {
-                case a: VariantSelector.AttributesBased if a.isEmpty =>
-                  Some(attr)
-                case _ =>
-                  None
-              }
-              val dep0 = variantSelectorOverride.fold(dep)(vs => dep.copy(variantSelector = vs))
-              (v, dep0)
-            case other => other
-          }
-        )
-      case Right(_: VariantSelector.ConfigurationBased) => projectWithProperties
-      case Left(_)                                      => projectWithProperties
-    }
-    val properties = project0.properties.toMap
-
     val configurationsOrVariantOrError = parentCycleOpt.toLeft(()).flatMap { _ =>
       actualConfigOrError
     }.flatMap {
       case c: VariantSelector.ConfigurationBased =>
-        Right(Right(parentConfigurations(c.configuration, project0.configurations)))
+        Right(Right(parentConfigurations(c.configuration, project.configurations)))
       case attr: VariantSelector.AttributesBased =>
-        project0.variantFor(attr).map(Left(_))
+        project.variantFor(attr).map(Left(_))
     }
 
-    val withProvidedOpt =
-      if (keepProvidedDependencies) Some(Configuration.provided)
-      else None
-    val keepConfigOpt = actualConfigOrError match {
-      case Right(c: VariantSelector.ConfigurationBased) =>
-        Some {
-          (
-            c.configuration,
-            project0.allConfigurations.get(c.configuration).map(_ ++ withProvidedOpt)
-          )
-        }
-      case Right(_: VariantSelector.AttributesBased) =>
-        None
-      case Left(_) =>
-        None
-    }
-
-    val rawDeps = withExclusions0(
-      // 2.1 & 2.2
-      depsWithDependencyManagement0(
-        // 1.7
-        project0.dependencies0,
-        properties,
-        Option.when(enableDependencyOverrides)(from.overridesMap),
-        project0.overrides,
-        forceDepMgmtVersions = forceDepMgmtVersions,
-        ignoreOptionalFromDepMgmt = ignoreOptionalFromDepMgmt,
-        keepVariant = keepConfigOpt match {
-          case Some((actualConfig, keepConfigOpt0)) =>
-            (variant: Variant) =>
-              variant.asConfiguration.exists { config =>
-                keepConfigOpt0 match {
-                  case Some(keep) => keep.contains(config)
-                  case None       => config == actualConfig
-                }
+    configurationsOrVariantOrError match {
+      case Left(err) => Left(err)
+      case Right(configurationsOrVariant0) =>
+        if (project.dependencies0.isEmpty) Right(Nil)
+        else {
+          val withProvidedOpt =
+            if (keepProvidedDependencies) Some(Configuration.provided)
+            else None
+          val keepConfigOpt = actualConfigOrError match {
+            case Right(c: VariantSelector.ConfigurationBased) =>
+              Some {
+                (
+                  c.configuration,
+                  project.allConfigurations.get(c.configuration).map(_ ++ withProvidedOpt)
+                )
               }
-          case None =>
-            // TODO attributes
-            (variant: Variant) => false
-        }
-      ),
-      from.minimizedExclusions.toSet()
-    )
-
-    configurationsOrVariantOrError.map { configurationsOrVariant0 =>
-      rawDeps.flatMap {
-        case (variant0, dep0) =>
-          // Dependencies from Maven verify
-          //   dep.configuration.isEmpty
-          // and expect dep.configuration to be filled here
-
-          val dep =
-            if (from.optional0.contains(true) && !dep0.optional0.contains(true))
-              dep0.copy(optional0 = Some(true))
-            else
-              withNormalizedOptional(dep0)
-
-          val variant: Variant =
-            if (variant0.isEmpty)
-              Variant.Configuration(Configuration.compile)
-            else
-              variant0
-
-          def default = variant match {
-            case c: Variant.Configuration =>
-              if (configurationsOrVariant0.exists(_.contains(c.configuration))) Seq(dep)
-              else Nil
-            case a: Variant.Attributes =>
-              if (configurationsOrVariant0.left.exists(_ == a)) Seq(dep)
-              else Nil
+            case Right(_: VariantSelector.AttributesBased) =>
+              None
+            case Left(_) =>
+              None
+          }
+          val keepVariant: Variant => Boolean = keepConfigOpt match {
+            case Some((actualConfig, keepConfigOpt0)) =>
+              keepConfigOpt0 match {
+                case Some(keep) =>
+                  (variant: Variant) =>
+                    variant match {
+                      case c: Variant.Configuration => keep.contains(c.configuration)
+                      case _: Variant.Attributes    => false
+                    }
+                case None =>
+                  (variant: Variant) =>
+                    variant match {
+                      case c: Variant.Configuration => c.configuration == actualConfig
+                      case _: Variant.Attributes    => false
+                    }
+              }
+            case None =>
+              // TODO attributes
+              (_: Variant) => false
           }
 
-          if (dep.variantSelector.nonEmpty)
-            default
-          else
-            keepConfigOpt match {
-              case Some((actualConfig, keepConfigOpt0)) =>
-                keepConfigOpt0.fold(default) { keep =>
-                  if (variant.asConfiguration.exists(keep)) {
-                    val depConfig =
-                      if (
-                        actualConfig == Configuration.test || actualConfig == Configuration.runtime
-                      )
-                        Configuration.runtime
-                      else
-                        defaultConfiguration
+          // Drop dependencies whose scope/variant is statically known not to match either
+          // `keepVariant` or `configurationsOrVariant0` (e.g. `test` / `provided` deps when
+          // resolving `default(runtime)`), avoiding property substitution and dependency
+          // management work on them.
+          val candidateDeps0 = project.dependencies0.filter {
+            case (c: Variant.Configuration, _) =>
+              val cfg = c.configuration
+              cfg.isEmpty ||
+              cfg.value.indexOf("${") >= 0 ||
+              keepVariant(c) ||
+              configurationsOrVariant0.exists(_.contains(cfg))
+            case (a: Variant.Attributes, _) =>
+              a.isEmpty || configurationsOrVariant0.left.exists(_ == a)
+          }
 
-                    Seq(dep.copy(variantSelector = VariantSelector.ConfigurationBased(depConfig)))
-                  }
-                  else
-                    Nil
+          if (candidateDeps0.isEmpty) Right(Nil)
+          else {
+            val parentProperties0 = LazyProperties.merge(parents0.map(_.properties))
+
+            val projectWithProperties: Project = withFinalProperties(
+              project.copy(properties = LazyProperties.merge(parentProperties0, project.properties))
+            )
+
+            val candidateDeps = actualConfigOrError match {
+              case Right(attr: VariantSelector.AttributesBased) =>
+                candidateDeps0.map {
+                  case (v: Variant.Attributes, dep) =>
+                    val variantSelectorOverride = dep.variantSelector match {
+                      case a: VariantSelector.AttributesBased if a.isEmpty =>
+                        Some(attr)
+                      case _ =>
+                        None
+                    }
+                    val dep0 =
+                      variantSelectorOverride.fold(dep)(vs => dep.copy(variantSelector = vs))
+                    (v, dep0)
+                  case other => other
                 }
-              case None =>
-                default
+              case _ => candidateDeps0
             }
-      }
+            val properties = projectWithProperties.properties.toMap
+
+            val rawDeps = withExclusions0(
+              // 2.1 & 2.2
+              depsWithDependencyManagement0(
+                // 1.7
+                candidateDeps,
+                properties,
+                Option.when(enableDependencyOverrides)(from.overridesMap),
+                projectWithProperties.overrides,
+                forceDepMgmtVersions = forceDepMgmtVersions,
+                ignoreOptionalFromDepMgmt = ignoreOptionalFromDepMgmt,
+                keepVariant = keepVariant
+              ),
+              from.minimizedExclusions.toSet()
+            )
+
+            val fromIsOptional = from.optional0.contains(true)
+            val b              = Vector.newBuilder[Dependency]
+            val it             = rawDeps.iterator
+            while (it.hasNext) {
+              val (variant0, dep0) = it.next()
+              // Dependencies from Maven verify
+              //   dep.configuration.isEmpty
+              // and expect dep.configuration to be filled here
+
+              val variant: Variant =
+                if (variant0.isEmpty)
+                  Variant.Configuration(Configuration.compile)
+                else
+                  variant0
+
+              var keepDep                      = false
+              var newSelector: VariantSelector = dep0.variantSelector
+
+              if (dep0.variantSelector.nonEmpty)
+                keepDep = variant match {
+                  case c: Variant.Configuration =>
+                    configurationsOrVariant0.exists(_.contains(c.configuration))
+                  case a: Variant.Attributes =>
+                    configurationsOrVariant0.left.exists(_ == a)
+                }
+              else
+                keepConfigOpt match {
+                  case Some((actualConfig, Some(keep))) =>
+                    if (
+                      variant match {
+                        case c: Variant.Configuration => keep.contains(c.configuration)
+                        case _: Variant.Attributes    => false
+                      }
+                    ) {
+                      keepDep = true
+                      val depConfig =
+                        if (
+                          actualConfig == Configuration.test || actualConfig == Configuration.runtime
+                        )
+                          Configuration.runtime
+                        else
+                          defaultConfiguration
+                      newSelector = VariantSelector.ConfigurationBased(depConfig)
+                    }
+                  case _ =>
+                    keepDep = variant match {
+                      case c: Variant.Configuration =>
+                        configurationsOrVariant0.exists(_.contains(c.configuration))
+                      case a: Variant.Attributes =>
+                        configurationsOrVariant0.left.exists(_ == a)
+                    }
+                }
+
+              if (keepDep) {
+                val newOptional =
+                  if (fromIsOptional && !dep0.optional0.contains(true)) Some(true)
+                  else if (dep0.optional0.contains(false)) None
+                  else dep0.optional0
+
+                val dep =
+                  if (newOptional == dep0.optional0 && newSelector == dep0.variantSelector)
+                    dep0
+                  else
+                    dep0.copy(optional0 = newOptional, variantSelector = newSelector)
+                b += dep
+              }
+            }
+            Right(b.result())
+          }
+        }
     }
   }
 
@@ -1770,9 +1843,11 @@ object Resolution {
         // adding the initial config too in case it's the "provided" config
         keepConfigs = bomProject.allConfigurations.getOrElse(bomConfig0, Set()) + bomConfig0
       } yield {
-        val retainedEntries = bomProject.overrides.filter {
-          (k, v) =>
-            v.config.isEmpty || keepConfigs.contains(v.config)
+        val retainedEntries = bomProject.overrides.filterByKeepVariant { variant =>
+          variant match {
+            case c: Variant.Configuration => keepConfigs.contains(c.configuration)
+            case _: Variant.Attributes    => false
+          }
         }
         withProperties(retainedEntries, new PropertiesWrapper(projectProperties(bomProject).toMap))
       }): _*
