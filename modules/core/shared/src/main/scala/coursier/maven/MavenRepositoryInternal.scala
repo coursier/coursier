@@ -250,7 +250,10 @@ private[coursier] class MavenRepositoryInternal(
         }
 
       val res = findVersioning(module, version, None, fetch).run.flatMap { eitherProj =>
-        if (eitherProj.isLeft && isSnapshot(version))
+        // Only for -SNAPSHOT versions: a timestamped snapshot version (like
+        // 1.0-20200101.120000-1) names a specific snapshot build, and the snapshot metadata
+        // would point at another one (the latest one it knows about)
+        if (eitherProj.isLeft && version.repr.endsWith("SNAPSHOT"))
           withSnapshotVersioning.run.map(eitherProj0 =>
             if (eitherProj0.isLeft)
               eitherProj
