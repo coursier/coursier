@@ -58,6 +58,7 @@ Several kind of values are accepted as repositories:
 - a number of pre-defined values for the most commonly used repositories
 - URLs, that are mapped to a Maven repository with the URL as root
 - URLs prefixed with `ivy:`, optionally followed by "Ivy patterns", are mapped to Ivy repositories
+- Maven repositories prefixed with `releases-only:` or `snapshots-only:`, see [Releases and snapshots](#releases-and-snapshots)
 
 ### Short syntax
 
@@ -113,6 +114,26 @@ In that case, artifacts such as those are expected:
 /Users/alex/test-repo/the/organization/the-name/X.Y.Z/the-name-X.Y.Z.pom
 /Users/alex/test-repo/the/organization/the-name/X.Y.Z/the-name-X.Y.Z.jar
 ```
+
+#### Releases and snapshots
+
+Like Maven's `<releases>` and `<snapshots>` settings of a repository, the `releases` and `snapshots` fields of `MavenRepository` tell whether a repository hosts releases and snapshot versions, like `1.0-SNAPSHOT` or `1.0-20240101.123456-1`. Both are `true` by default. Coursier doesn't ask a repository for versions it doesn't host, and leaves them out of the versions it lists, used for version ranges and `latest.*` versions:
+```scala
+MavenRepository("https://repo.example.com/releases").copy(snapshots = false)
+```
+
+From the Java API, use `withReleases` and `withSnapshots` of `coursierapi.MavenRepository`.
+
+Maven Central only hosts releases, so `central`, and Google's mirrors of it, `gcs`, `gcs-eu` and `gcs-asia`, have `snapshots` set to `false`. With Maven Central listed before a snapshot repository, looking up a snapshot then doesn't cost requests to Maven Central. The snapshot repository of Maven Central, `central:maven-snapshots`, only hosts snapshots, and has `releases` set to `false`. Repositories passed as URLs, including the URL of Maven Central, host both, as a proxy might also host snapshots.
+
+In repository strings, like those of `-r` or `COURSIER_REPOSITORIES`, the `releases-only:` and `snapshots-only:` prefixes make a Maven repository host only releases, or only snapshots:
+```text
+releases-only:https://repo.example.com/releases
+snapshots-only:https://repo.example.com/snapshots
+releases-only:google
+```
+
+A prefix sets both settings, whatever those of the repository after it, so `snapshots-only:central` only hosts snapshots. Ivy repositories, like `ivy2Local`, don't accept these prefixes, and a repository string can only have one of them.
 
 ### Ivy repositories
 

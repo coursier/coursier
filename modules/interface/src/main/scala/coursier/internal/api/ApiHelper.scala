@@ -53,6 +53,8 @@ object ApiHelper {
 
   def central(): coursierapi.MavenRepository =
     coursierapi.MavenRepository.of(Repositories.central.root)
+      .withReleases(Repositories.central.releases)
+      .withSnapshots(Repositories.central.snapshots)
 
   def defaultPool(): ExecutorService =
     CacheDefaults.pool
@@ -306,7 +308,7 @@ object ApiHelper {
         MavenRepository(
           mvn.getBase,
           authentication = authenticationOpt(mvn.getCredentials)
-        )
+        ).copy(releases = mvn.getReleases, snapshots = mvn.getSnapshots)
       case ivy: coursierapi.IvyRepository =>
         ivyRepository(ivy)
       case other =>
@@ -336,6 +338,8 @@ object ApiHelper {
         val credentialsOpt = mvn.authentication.map(credentials)
         coursierapi.MavenRepository.of(mvn.root)
           .withCredentials(credentialsOpt.orNull)
+          .withReleases(mvn.releases)
+          .withSnapshots(mvn.snapshots)
       case ivy: IvyRepository =>
         val credentialsOpt = ivy.authentication.map(credentials)
         val mdPatternOpt   = ivy.metadataPatternOpt.map(_.string)

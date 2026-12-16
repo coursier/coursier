@@ -3,8 +3,10 @@ package coursier.install
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
+import coursier.Repositories
 import coursier.cache.FileCache
 import coursier.core.Configuration
+import coursier.maven.MavenRepository
 import coursier.parse.DependencyParser
 import coursier.util.Task
 import utest._
@@ -105,6 +107,44 @@ object ChannelsTests extends TestSuite {
         assert(all == List("bar", "foo"))
         val some = channels.searchAppName(Seq("fo")).unsafeRun(wrapExceptions = true)
         assert(some == List("foo"))
+      }
+    }
+
+    test("source repositories") {
+      withTempDir { tmpDir =>
+        val channelFile = tmpDir.resolve("channel.json")
+        write(channelFile, channelFileContent)
+
+        val cache = FileCache.create[Task]().copy(location = tmpDir.resolve("cache").toFile)
+        val snapshotsOnly =
+          MavenRepository("https://repo.example.com/snapshots").copy(releases = false)
+        val both = MavenRepository("https://repo.example.com/maven2")
+        val hostingNothing =
+          MavenRepository("https://repo.example.com/nothing").copy(
+            releases = false,
+            snapshots = false
+          )
+        val channels = Channels().copy(
+          channels = Seq(Channel.url(channelFile.toUri.toASCIIString)),
+          repositories = Seq(Repositories.central, snapshotsOnly, both, hostingNothing),
+          cache = cache
+        )
+
+        implicit val ec: ExecutionContext = cache.ec
+
+        val appInfo    = channels.appDescriptor("foo").unsafeRun(wrapExceptions = true)
+        val sourceJson = new String(appInfo.sourceBytes, StandardCharsets.UTF_8)
+        // the settings survive, and a repository hosting nothing is left out
+        val reloaded = RawSource.parse(sourceJson).flatMap(_.source.toEither.left.map(_.head))
+        assert(reloaded.map(_.repositories) == Right(Seq(
+          Repositories.central,
+          snapshotsOnly,
+          both
+        )))
+        // older versions only read the URLs
+        assert(sourceJson.contains(
+          "\"repositories\":[\"https://repo1.maven.org/maven2\",\"https://repo.example.com/snapshots\",\"https://repo.example.com/maven2\"]"
+        ))
       }
     }
 

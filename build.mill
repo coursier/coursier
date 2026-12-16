@@ -967,6 +967,8 @@ trait Install extends CsModule
     ProblemFilter.exclude[DirectMissingMethodProblem](
       "coursier.install.RawAppDescriptor#RawVersionOverride#RawVersionOverrideJson*"
     ),
+    // private class, that got a `repositoryPrefixes` field
+    ProblemFilter.exclude[DirectMissingMethodProblem]("coursier.install.RawSource#RawSourceJson*"),
     // private[install], now returns the errors of the repositories rather than swallowing them
     ProblemFilter.exclude[IncompatibleResultTypeProblem](
       "coursier.install.AppDescriptor.listVersions"
