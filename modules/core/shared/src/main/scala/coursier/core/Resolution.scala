@@ -228,11 +228,86 @@ object Resolution {
   private def withProperties(
     overrides: Overrides,
     properties: PropertiesWrapper
-  ): Overrides =
-    if (overrides.hasProperties)
-      overrides.mapMap(withProperties(_, properties))
-    else
+  ): Overrides = {
+    val entries = overrides.propertyEntries
+    if (entries.isEmpty)
       overrides
+    else
+      overrides.map match {
+        case im: scala.collection.immutable.Map[
+              DependencyManagement.Key @unchecked,
+              DependencyManagement.Values @unchecked
+            ] =>
+          val valsArr  = entries.valsOnlyWithProperties
+          val keysArr  = entries.keysWithProperties
+          var acc      = im
+          var changed  = false
+          var hasEmpty = false
+
+          var i = 0
+          while (i < valsArr.length) {
+            val kv = valsArr(i)
+            val v0 = withProperties(kv._2, properties)
+            if (v0 != kv._2) {
+              changed = true
+              if (v0.isEmpty) hasEmpty = true
+              acc = acc.updated(kv._1, v0)
+            }
+            i += 1
+          }
+
+          if (keysArr.nonEmpty) {
+            var firstChangedIdx                                                     = -1
+            var firstSubst: (DependencyManagement.Key, DependencyManagement.Values) = null
+            i = 0
+            while (i < keysArr.length && firstChangedIdx < 0) {
+              val kv    = keysArr(i)
+              val subst = withPropertiesEntry(kv, properties)
+              if ((subst ne kv) && (subst._1 != kv._1 || subst._2 != kv._2)) {
+                firstChangedIdx = i
+                firstSubst = subst
+              }
+              i += 1
+            }
+
+            if (firstChangedIdx >= 0) {
+              changed = true
+              // Substituting properties in a key can make it equal to another entry's key, and
+              // only the first of the two ends up in the map (the other one merely fills its empty
+              // fields, via `orElse`). Remove all key-property entries first so non-key-property
+              // entries take precedence, then re-insert in deterministic `key.repr` order.
+              i = 0
+              while (i < keysArr.length) {
+                acc = acc - keysArr(i)._1
+                i += 1
+              }
+              i = 0
+              while (i < keysArr.length) {
+                val (k0, v0) =
+                  if (i < firstChangedIdx) keysArr(i)
+                  else if (i == firstChangedIdx) firstSubst
+                  else withPropertiesEntry(keysArr(i), properties)
+                val merged = acc.getOrElse(k0, null) match {
+                  case null     => v0
+                  case existing => existing.orElse(v0)
+                }
+                if (merged.isEmpty) hasEmpty = true
+                acc = acc.updated(k0, merged)
+                i += 1
+              }
+            }
+          }
+
+          if (!changed) overrides
+          else {
+            val finalMap = if (hasEmpty) acc.filter(!_._2.isEmpty) else acc
+            Overrides.make(finalMap, overrides.mayContainGlobal)
+          }
+
+        case _ =>
+          overrides.mapMap(withProperties(_, properties))
+      }
+  }
 
   private def withPropertiesEntry(
     entry: (DependencyManagement.Key, DependencyManagement.Values),
@@ -261,46 +336,88 @@ object Resolution {
   ): (Variant, Dependency) = {
 
     val (variant, dep) = variantDep
+    val variantHasProps = variant match {
+      case c: Variant.Configuration => c.configuration.value.indexOf("${") >= 0
+      case _: Variant.Attributes    => false
+    }
 
-    if (variant.asConfiguration.exists(_.parsedValue.hasProperties) || dep.hasProperties) {
+    if (variantHasProps || dep.hasProperties) {
+      val newVersion =
+        if (dep.parsedVersionConstraint.hasProperties) {
+          val v = properties.substitutionTrimmed.applyWithPropertyExpr(dep.parsedVersionConstraint)
+          if (v == dep.versionConstraint.asString) dep.versionConstraint
+          else VersionConstraint0(v)
+        }
+        else
+          dep.versionConstraint
 
-      val dep0 = dep
-        .withVersionConstraintConserve(
-          if (dep.parsedVersionConstraint.hasProperties)
-            VersionConstraint0(
-              dep.parsedVersionConstraint.applySubstitution(properties.substitutionTrimmed)
-            )
-          else
-            dep.versionConstraint
-        )
-        .copy0(
-          module = dep.module.copy(
-            organization = dep.module.organization.map(properties.substitution),
-            name = dep.module.name.map(properties.substitution)
-          ),
-          attributes = dep.attributes
-            .copy(
-              `type` = dep.attributes.`type`.map(properties.substitution),
-              classifier = dep.attributes.classifier.map(properties.substitution)
-            ),
-          variantSelector = dep.variantSelector
-            .asConfiguration
-            .map(_.map(properties.substitution))
-            .map(VariantSelector.ConfigurationBased(_))
-            .getOrElse(dep.variantSelector),
-          minimizedExclusions = dep.minimizedExclusions.map(properties.substitution)
-        )
-      val finalVariant = variant.asConfiguration match {
-        case Some(x) =>
-          val newConfig = x.map(properties.substitution)
-          Variant.Configuration(newConfig)
-        case None =>
-          variant
+      val newModule =
+        if (dep.module.hasProperties) {
+          val newOrg  = dep.module.organization.map(properties.substitution)
+          val newName = dep.module.name.map(properties.substitution)
+          if (newOrg == dep.module.organization && newName == dep.module.name) dep.module
+          else dep.module.copy(organization = newOrg, name = newName)
+        }
+        else dep.module
+
+      val newType =
+        if (dep.publication.`type`.value.indexOf("${") >= 0)
+          dep.publication.`type`.map(properties.substitution)
+        else dep.publication.`type`
+      val newClassifier =
+        if (dep.publication.classifier.value.indexOf("${") >= 0)
+          dep.publication.classifier.map(properties.substitution)
+        else dep.publication.classifier
+
+      val newVariantSelector = dep.variantSelector match {
+        case c: VariantSelector.ConfigurationBased
+            if c.configuration.value.indexOf("${") >= 0 =>
+          val newCfg = c.configuration.map(properties.substitution)
+          if (newCfg == c.configuration) c
+          else VariantSelector.ConfigurationBased(newCfg)
+        case other => other
       }
+
+      val newExclusions =
+        if (dep.minimizedExclusions.hasProperties)
+          dep.minimizedExclusions.map(properties.substitution)
+        else dep.minimizedExclusions
+
+      val dep0 =
+        if (
+          (newModule eq dep.module) &&
+          newType == dep.publication.`type` &&
+          newClassifier == dep.publication.classifier &&
+          (newVariantSelector eq dep.variantSelector) &&
+          (newExclusions eq dep.minimizedExclusions)
+        )
+          if (newVersion eq dep.versionConstraint) dep
+          else dep.withVersionConstraintConserve(newVersion)
+        else
+          dep
+            .withVersionConstraintConserve(newVersion)
+            .copy0(
+              module = newModule,
+              attributes = Attributes(newType, newClassifier),
+              variantSelector = newVariantSelector,
+              minimizedExclusions = newExclusions
+            )
+
+      val finalVariant =
+        if (variantHasProps)
+          variant match {
+            case x: Variant.Configuration =>
+              val newConfig = x.configuration.map(properties.substitution)
+              if (newConfig == x.configuration) variant
+              else Variant.Configuration(newConfig)
+            case _ => variant
+          }
+        else variant
 
       // FIXME The content of the optional tag may also be a property in
       // the original POM. Maybe not parse it that earlier?
-      finalVariant -> dep0
+      if ((finalVariant eq variant) && (dep0 eq dep)) variantDep
+      else finalVariant -> dep0
     }
     else
       variantDep

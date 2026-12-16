@@ -81,11 +81,11 @@ object ModuleName {
     s"${organization.value}:${name.value}"
 
   lazy val hasProperties =
-    organization.value.contains("$") ||
-    name.value.contains("$") ||
+    organization.value.indexOf("${") >= 0 ||
+    name.value.indexOf("${") >= 0 ||
     attributes.exists {
       case (k, v) =>
-        k.contains("$") || v.contains("$")
+        k.indexOf("${") >= 0 || v.indexOf("${") >= 0
     }
 }
 
@@ -1053,8 +1053,8 @@ object SnapshotVersioning {
     name.isEmpty && `type`.isEmpty && ext.isEmpty && classifier.isEmpty
 
   lazy val attributesHaveProperties =
-    `type`.value.contains("$") ||
-    classifier.value.contains("$")
+    `type`.value.indexOf("${") >= 0 ||
+    classifier.value.indexOf("${") >= 0
 }
 
 object Publication {

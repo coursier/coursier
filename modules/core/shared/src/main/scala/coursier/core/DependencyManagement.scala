@@ -13,6 +13,7 @@ object DependencyManagement {
   type GenericMap = scala.collection.Map[Key, Values]
 
   @data(
+    cachedHashCode = true,
     deprecatedSetters = true,
     deprecatedSettersMessage = "Use copy instead",
     deprecatedSettersSince = "2.1.25"
@@ -26,25 +27,32 @@ object DependencyManagement {
       ToStringHelper(this)
 
     private[coursier] lazy val hasProperties =
-      organization.parsedValue.hasProperties || name.parsedValue.hasProperties || `type`.parsedValue.hasProperties || classifier.parsedValue.hasProperties
+      organization.value.indexOf("${") >= 0 ||
+      name.value.indexOf("${") >= 0 ||
+      `type`.value.indexOf("${") >= 0 ||
+      classifier.value.indexOf("${") >= 0
 
-    def map(f: String => String): Key = {
-      val newOrg        = organization.map(f)
-      val newName       = name.map(f)
-      val newType       = `type`.map(f)
-      val newClassifier = classifier.map(f)
-      if (
-        organization != newOrg || name != newName || `type` != newType || classifier != newClassifier
-      )
-        Key(
-          organization = newOrg,
-          name = newName,
-          `type` = newType,
-          classifier = newClassifier
-        )
-      else
-        this
-    }
+    def map(f: String => String): Key =
+      f match {
+        case _: PropertyExpr.Substitution if !hasProperties =>
+          this
+        case _ =>
+          val newOrg        = organization.map(f)
+          val newName       = name.map(f)
+          val newType       = `type`.map(f)
+          val newClassifier = classifier.map(f)
+          if (
+            organization != newOrg || name != newName || `type` != newType || classifier != newClassifier
+          )
+            Key(
+              organization = newOrg,
+              name = newName,
+              `type` = newType,
+              classifier = newClassifier
+            )
+          else
+            this
+      }
 
     def fakeModule: Module =
       Module(organization, name, Map.empty)
@@ -60,6 +68,7 @@ object DependencyManagement {
   }
 
   @data(
+    cachedHashCode = true,
     deprecatedSetters = true,
     deprecatedSettersMessage = "Use copy instead",
     deprecatedSettersSince = "2.1.25"
@@ -131,28 +140,62 @@ object DependencyManagement {
         this
     }
     private lazy val parsedConfig = config.parsedValue
-    def mapButVersion(f: String => String): Values = {
-      val newConfig = Configuration(parsedConfig.applySubstitution(f))
-      val newExcl   = minimizedExclusions.map(f)
-      if (config != newConfig || minimizedExclusions != newExcl)
-        Values(
-          config = newConfig,
-          versionConstraint = versionConstraint,
-          minimizedExclusions = newExcl,
-          // FIXME This might have been a string like "${some-prop}" initially :/
-          optional0 = optional0
-        )
-      else
-        this
-    }
+    def mapButVersion(f: String => String): Values =
+      f match {
+        case s: PropertyExpr.Substitution =>
+          if (!hasProperties) this
+          else {
+            val newConfig =
+              if (config.value.indexOf("${") >= 0)
+                Configuration(s.applyWithPropertyExpr(parsedConfig))
+              else config
+            val newExcl =
+              if (minimizedExclusions.hasProperties) minimizedExclusions.map(s)
+              else minimizedExclusions
+            if (config != newConfig || minimizedExclusions != newExcl)
+              Values(
+                config = newConfig,
+                versionConstraint = versionConstraint,
+                minimizedExclusions = newExcl,
+                // FIXME This might have been a string like "${some-prop}" initially :/
+                optional0 = optional0,
+                global = global
+              )
+            else
+              this
+          }
+        case _ =>
+          val newConfig = Configuration(parsedConfig.applySubstitution(f))
+          val newExcl   = minimizedExclusions.map(f)
+          if (config != newConfig || minimizedExclusions != newExcl)
+            Values(
+              config = newConfig,
+              versionConstraint = versionConstraint,
+              minimizedExclusions = newExcl,
+              // FIXME This might have been a string like "${some-prop}" initially :/
+              optional0 = optional0,
+              global = global
+            )
+          else
+            this
+      }
     private lazy val parsedVersionConstraint = PropertyExpr.parse(versionConstraint.asString)
-    def mapVersion(f: String => String): Values = {
-      val newVersion = parsedVersionConstraint.applySubstitution(f)
-      if (versionConstraint.asString == newVersion) this
-      else copy(versionConstraint = VersionConstraint0(newVersion))
-    }
-    val hasProperties = config.value.contains("$") ||
-      versionConstraint.asString.contains("$") ||
+    def mapVersion(f: String => String): Values =
+      f match {
+        case s: PropertyExpr.Substitution =>
+          if (versionConstraint.asString.indexOf("${") < 0) this
+          else {
+            val newVersion = s.applyWithPropertyExpr(parsedVersionConstraint)
+            if (versionConstraint.asString == newVersion) this
+            else copy(versionConstraint = VersionConstraint0(newVersion))
+          }
+        case _ =>
+          val newVersion = parsedVersionConstraint.applySubstitution(f)
+          if (versionConstraint.asString == newVersion) this
+          else copy(versionConstraint = VersionConstraint0(newVersion))
+      }
+    val hasProperties = config.value.indexOf("${") >= 0 ||
+      versionConstraint.asString.indexOf("${") >= 0 ||
       minimizedExclusions.hasProperties
     override def toString(): String = {
       val optionalString = optional0 match {

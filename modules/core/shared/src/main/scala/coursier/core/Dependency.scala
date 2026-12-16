@@ -587,9 +587,12 @@ import java.util.concurrent.ConcurrentMap
     )
   lazy val hasProperties =
     module.hasProperties ||
-    versionConstraint.asString.contains("$") ||
+    versionConstraint.asString.indexOf("${") >= 0 ||
     publication.attributesHaveProperties ||
-    variantSelector.asConfiguration.exists(_.value.contains("$")) ||
+    (variantSelector match {
+      case c: VariantSelector.ConfigurationBased => c.configuration.value.indexOf("${") >= 0
+      case _: VariantSelector.AttributesBased    => false
+    }) ||
     minimizedExclusions.hasProperties
 
   def repr: String = {

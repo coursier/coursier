@@ -2,7 +2,8 @@ package coursier.core
 
 import java.util.concurrent.ConcurrentMap
 import java.util.concurrent.atomic.AtomicInteger
-import scala.util.control.compat.ControlThrowable
+
+import scala.collection.mutable
 
 sealed abstract class Overrides extends Product with Serializable {
   private val cache: ConcurrentMap[Any, Any] =
@@ -48,6 +49,8 @@ sealed abstract class Overrides extends Product with Serializable {
   ): Overrides
 
   def hasProperties: Boolean
+  private[core] def propertyEntries: Overrides.PropertyEntries =
+    Overrides.EmptyPropertyEntries
   private[coursier] def mayContainGlobal: Boolean
 
   /** Global version constraints entries, extracted once per instance
@@ -101,7 +104,16 @@ sealed abstract class Overrides extends Product with Serializable {
 }
 
 object Overrides {
-  private val Found = new ControlThrowable() {}
+  private[core] final class PropertyEntries(
+    val keysWithProperties: Array[(DependencyManagement.Key, DependencyManagement.Values)],
+    val valsOnlyWithProperties: Array[(DependencyManagement.Key, DependencyManagement.Values)]
+  ) {
+    def isEmpty: Boolean = keysWithProperties.isEmpty && valsOnlyWithProperties.isEmpty
+  }
+
+  private val EmptyEntries: Array[(DependencyManagement.Key, DependencyManagement.Values)] =
+    Array.empty
+  private[core] val EmptyPropertyEntries = new PropertyEntries(EmptyEntries, EmptyEntries)
 
   private final case class Impl(
     map: DependencyManagement.GenericMap,
@@ -109,6 +121,12 @@ object Overrides {
   ) extends Overrides {
 
     override lazy val hashCode: Int = map.hashCode()
+
+    override def equals(other: Any): Boolean =
+      other match {
+        case that: Impl => (this eq that) || (hashCode == that.hashCode && map == that.map)
+        case _          => false
+      }
 
     def get(key: DependencyManagement.Key): Option[DependencyManagement.Values] =
       map.get(key)
@@ -166,17 +184,39 @@ object Overrides {
         case _ =>
           map((k, v) => (k, f(k, v)))
       }
-    lazy val hasProperties =
-      try {
-        import scala.collection.compat._
-        map.foreachEntry { (k, v) =>
-          if (k.hasProperties || v.hasProperties) throw Found
+    private[core] override lazy val propertyEntries: Overrides.PropertyEntries = {
+      var keyProps: mutable.ArrayBuffer[(DependencyManagement.Key, DependencyManagement.Values)] =
+        null
+      var valProps: mutable.ArrayBuffer[(DependencyManagement.Key, DependencyManagement.Values)] =
+        null
+      import scala.collection.compat._
+      map.foreachEntry { (k, v) =>
+        if (k.hasProperties) {
+          if (keyProps == null)
+            keyProps =
+              new mutable.ArrayBuffer[(DependencyManagement.Key, DependencyManagement.Values)](4)
+          keyProps += ((k, v))
         }
-        false
+        else if (v.hasProperties) {
+          if (valProps == null)
+            valProps =
+              new mutable.ArrayBuffer[(DependencyManagement.Key, DependencyManagement.Values)](16)
+          valProps += ((k, v))
+        }
       }
-      catch {
-        case Found => true
+      if (keyProps == null && valProps == null) Overrides.EmptyPropertyEntries
+      else {
+        val keysArr =
+          if (keyProps == null) Overrides.EmptyEntries
+          else if (keyProps.length == 1) keyProps.toArray
+          else keyProps.sortBy(_._1.repr).toArray
+        val valsArr =
+          if (valProps == null) Overrides.EmptyEntries
+          else valProps.toArray
+        new Overrides.PropertyEntries(keysArr, valsArr)
       }
+    }
+    def hasProperties: Boolean = !propertyEntries.isEmpty
     def mapMap(
       f: DependencyManagement.GenericMap => Option[DependencyManagement.GenericMap]
     ): Overrides =

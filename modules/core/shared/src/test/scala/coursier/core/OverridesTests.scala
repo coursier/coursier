@@ -56,11 +56,11 @@ object OverridesTests extends TestSuite {
 
   val tests = Tests {
 
-    test("same content regardless of mayContainGlobal") {
+    test("equals ignores mayContainGlobal") {
       val m  = Map(key("org.example", "a") -> values("1.0"))
       val o1 = Overrides(m)
       val o2 = Overrides.make(m, mayContainGlobal = false)
-      assert(o1.flatten == o2.flatten)
+      assert(o1 == o2)
       assert(o1.hashCode == o2.hashCode)
     }
 

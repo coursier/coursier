@@ -90,7 +90,8 @@ private[coursier] object PropertyExpr {
 
   final class Substitution(lookup: PropertyValueLookup, trim: Boolean) extends (String => String) {
     override def apply(v1: String): String =
-      PropertyExpr.parse(v1).substitute(lookup, trim)
+      if (v1.indexOf(InterpolationStartToken) < 0) v1
+      else PropertyExpr.parse(v1).substitute(lookup, trim)
     def applyWithPropertyExpr(propertyExpr: PropertyExpr): String =
       propertyExpr.substitute(lookup, trim)
   }

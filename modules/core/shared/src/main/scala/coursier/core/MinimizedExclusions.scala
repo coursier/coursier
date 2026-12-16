@@ -141,13 +141,18 @@ object MinimizedExclusions {
       (false, byOrg, byModule, specific)
 
     override def map(f: String => String): ExclusionData =
-      ExcludeSpecific(
-        byOrg.map(_.map(f)),
-        byModule.map(_.map(f)),
-        specific.map { case (org, module) =>
-          org.map(f) -> module.map(f)
-        }
-      )
+      f match {
+        case _: PropertyExpr.Substitution if !hasProperties =>
+          this
+        case _ =>
+          ExcludeSpecific(
+            byOrg.map(_.map(f)),
+            byModule.map(_.map(f)),
+            specific.map { case (org, module) =>
+              org.map(f) -> module.map(f)
+            }
+          )
+      }
 
     override def size(): Int =
       if (byOrg.nonEmpty || byModule.nonEmpty) Int.MaxValue - 1
@@ -179,9 +184,9 @@ object MinimizedExclusions {
     override def toSet(): Set[(Organization, ModuleName)] = _toSet
 
     lazy val hasProperties: Boolean =
-      byOrg.exists(_.value.contains("$")) ||
-      byModule.exists(_.value.contains("$")) ||
-      specific.exists(t => t._1.value.contains("$") || t._2.value.contains("$"))
+      byOrg.exists(_.value.indexOf("${") >= 0) ||
+      byModule.exists(_.value.indexOf("${") >= 0) ||
+      specific.exists(t => t._1.value.indexOf("${") >= 0 || t._2.value.indexOf("${") >= 0)
 
     def repr: String = {
       val entries =
