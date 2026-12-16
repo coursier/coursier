@@ -176,4 +176,8 @@ If the dependency is already in the ivy2Local coursier will use it instead of re
 
 That trades off some reproducibility (we may get different jars depending on the previous cache state) for less IO overhead (if something is in cache for any of the repositories, no network IO will happen).
 
+### Snapshots
+
+Maven Central (`https://repo1.maven.org/maven2` and `https://repo.maven.apache.org/maven2`) and Google's mirrors of it (`gcs`, `gcs-eu` and `gcs-asia`) only host releases. Like Maven, which disables snapshots for its built-in central repository, coursier doesn't ask them for snapshot versions, like `1.0-SNAPSHOT` or `1.0-20240101.123456-1`. With Maven Central listed before a snapshot repository, looking up a snapshot then doesn't cost requests to Maven Central. Other URLs, like a proxy of Maven Central that might also host snapshots, are asked as usual.
+
 

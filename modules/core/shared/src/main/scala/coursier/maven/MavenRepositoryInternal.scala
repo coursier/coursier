@@ -223,7 +223,22 @@ private[coursier] class MavenRepositoryInternal(
     EitherT(task)
   }
 
+  private lazy val releasesOnly =
+    releasesOnlyRoots.contains(normalizedRoot(rootUrl))
+
   def find[F[_]](
+    module: Module,
+    version: Version,
+    fetch: Repository.Fetch[F]
+  )(implicit
+    F: Monad[F]
+  ): EitherT[F, String, Project] =
+    if (releasesOnly && isSnapshot(version))
+      EitherT(F.point[Either[String, Project]](Left(s"$rootUrl doesn't host snapshots")))
+    else
+      findProject(module, version, fetch)
+
+  private def findProject[F[_]](
     module: Module,
     version: Version,
     fetch: Repository.Fetch[F]
@@ -722,6 +737,37 @@ private[coursier] object MavenRepositoryInternal {
 
   def isSnapshot(version: Version): Boolean =
     version.repr.endsWith("SNAPSHOT") || SnapshotTimestamp.pattern.matcher(version.repr).matches()
+
+  /** Maven Central and Google's mirrors of it, which only host releases
+    *
+    * Like Maven's built-in central repository, these aren't asked for snapshots.
+    */
+  val releasesOnlyRoots: Set[String] =
+    Seq(
+      "repo1.maven.org/maven2",
+      "repo.maven.apache.org/maven2",
+      "maven-central.storage-download.googleapis.com/maven2",
+      "maven-central-eu.storage-download.googleapis.com/maven2",
+      "maven-central-asia.storage-download.googleapis.com/maven2"
+    ).flatMap(root => Seq(s"https://$root", s"http://$root")).toSet
+
+  /** `root` with its scheme and host in lower case, and without a default port */
+  private[maven] def normalizedRoot(root: String): String = {
+    val schemeEnd = root.indexOf("://")
+    if (schemeEnd < 0) root
+    else {
+      val scheme    = root.take(schemeEnd).toLowerCase(Locale.ROOT)
+      val rest      = root.drop(schemeEnd + 3)
+      val authority = rest.takeWhile(_ != '/')
+      val defaultPort = scheme match {
+        case "https" => ":443"
+        case "http"  => ":80"
+        case _       => ""
+      }
+      val host = authority.toLowerCase(Locale.ROOT).stripSuffix(defaultPort)
+      s"$scheme://$host${rest.drop(authority.length)}"
+    }
+  }
 
   def toBaseVersion(version: Version): String =
     version.repr match {
