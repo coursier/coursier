@@ -2,6 +2,20 @@
 //| mill-jvm-version: 21
 //| mill-jvm-opts: ["-Xmx4g"]
 //| bspScriptIgnore: ["*"]
+//| mvnDeps:
+//| - com.github.lolgab:mill-mima_mill1_3:0.2.2
+//| - com.goyeau:mill-scalafix_mill1_3:0.6.2
+//| # Scalafix version that runs (bumps the 0.14.7 that mill-scalafix 0.6.2 pulls), must match
+//| # Deps.scalafixCore (checked by ScalafixVersion.check), so that modules/scalafix-rules
+//| # compiles against the same scalafix-core
+//| - ch.epfl.scala:scalafix-interfaces:0.14.10
+//| - io.get-coursier.util:get-cs_2.13:0.1.1
+//| - com.softwaremill.sttp.client4::core:4.1.6
+//| - io.get-coursier:coursier-launcher_2.13:2.1.27
+//| - org.jsoup:jsoup:1.24.1
+//| - com.eed3si9n.jarjarabrams:jarjar-abrams-core_2.13:1.18.1
+//| - com.lihaoyi::mill-contrib-jmh:$MILL_VERSION
+//| - org.apache.commons:commons-compress:1.28.0
 
 import com.github.lolgab.mill.mima.{
   DirectMissingMethodProblem,
@@ -10,7 +24,7 @@ import com.github.lolgab.mill.mima.{
   MissingClassProblem,
   ProblemFilter
 }
-import coursierbuild.{Deps, ScalaVersions, Versions}
+import coursierbuild.{Deps, ScalafixVersion, ScalaVersions, Versions}
 import coursierbuild.Launchers.{Launchers, platformBootstrapExtension}
 import coursierbuild.Relativize.{relativize => doRelativize}
 import coursierbuild.{
@@ -188,7 +202,10 @@ object `scalafix-rules` extends SbtModule {
   // scalafix-core is only needed to compile the rules: at run time, it comes from the Scalafix
   // tool class loader these classes get appended to, and a second copy of it there would clash
   // with that one
-  def compileMvnDeps = Seq(Deps.scalafixCore)
+  def compileMvnDeps = Task {
+    ScalafixVersion.check()
+    Seq(Deps.scalafixCore)
+  }
 }
 
 /** Sources of jni-utils
