@@ -13,6 +13,7 @@ import coursier.core.{
   Repository,
   SnapshotVersioning,
   Type,
+  Variant,
   VariantPublication,
   Versions
 }
@@ -48,7 +49,64 @@ private[coursier] class MavenRepositoryInternal(
   // `MavenRepository.create` strips a trailing '/' from the root, but the case class `apply`
   // (and user-provided roots) may keep one; normalize here so URL building never yields a
   // double slash regardless of how the repository was constructed.
-  private def rootUrl: String = root.stripSuffix("/")
+  private val rootUrl: String = root.stripSuffix("/")
+
+  private def moduleVersionUrlPrefix(module: Module, version: Version): String = {
+    val org = module.organization.value
+    if (org.nonEmpty && org.charAt(org.length - 1) == '.')
+      urlFor(moduleVersionPath(module, version), isDir = true)
+    else {
+      val dir         = moduleDirectory(module)
+      val baseVersion = toBaseVersion(version)
+      val sb = new StringBuilder(rootUrl.length + org.length + dir.length + baseVersion.length + 4)
+      sb.append(rootUrl).append('/')
+      var i = 0
+      val n = org.length
+      while (i < n) {
+        val c = org.charAt(i)
+        sb.append(if (c == '.') '/' else c)
+        i += 1
+      }
+      sb.append('/').append(dir).append('/').append(baseVersion).append('/')
+      sb.toString
+    }
+  }
+
+  private def artifactWithDefaultChecksumsAndSignature(
+    url: String,
+    changing: Boolean,
+    optional: Boolean,
+    extra: Map[String, Artifact] = Map.empty
+  ): Artifact = {
+    val sigUrl = url + ".asc"
+    val sigArtifact = Artifact(
+      sigUrl,
+      Map(
+        "MD5"     -> (sigUrl + ".md5"),
+        "SHA-1"   -> (sigUrl + ".sha1"),
+        "SHA-256" -> (sigUrl + ".sha256")
+      ),
+      Map.empty,
+      changing = changing,
+      optional = true,
+      authentication = authentication
+    )
+    val fullExtra =
+      if (extra.isEmpty) Map("sig" -> sigArtifact)
+      else extra.updated("sig", sigArtifact)
+    Artifact(
+      url,
+      Map(
+        "MD5"     -> (url + ".md5"),
+        "SHA-1"   -> (url + ".sha1"),
+        "SHA-256" -> (url + ".sha256")
+      ),
+      fullExtra,
+      changing = changing,
+      optional = optional,
+      authentication = authentication
+    )
+  }
 
   def urlFor(path: Seq[String], isDir: Boolean = false): String = {
     val b = new StringBuilder(rootUrl)
@@ -71,60 +129,40 @@ private[coursier] class MavenRepositoryInternal(
   }
 
   def projectArtifact(path: Seq[String], version: Version): Artifact =
-    Artifact(
+    artifactWithDefaultChecksumsAndSignature(
       urlFor(path),
-      Map.empty,
-      Map.empty,
       changing = changing.getOrElse(isSnapshot(version)),
-      optional = false,
-      authentication = authentication
+      optional = false
     )
-      .withDefaultChecksums
-      .withDefaultSignature
 
   private def versionsArtifact(module: Module): Artifact = {
-
     val path = modulePath(module) :+ "maven-metadata.xml"
-
-    val artifact =
-      Artifact(
-        urlFor(path),
-        Map.empty,
-        Map("cache-errors" -> Artifact(
+    artifactWithDefaultChecksumsAndSignature(
+      urlFor(path),
+      changing = true,
+      optional = false,
+      extra = Map(
+        "cache-errors" -> Artifact(
           "",
           Map.empty,
           Map.empty,
           changing = false,
           optional = false,
           None
-        )),
-        changing = true,
-        optional = false,
-        authentication = authentication
+        )
       )
-        .withDefaultChecksums
-        .withDefaultSignature
-
-    artifact
+    )
   }
 
   private def actualSnapshotVersioningArtifact(
     module: Module,
     version: Version
-  ): Artifact = {
-    val path = moduleVersionPath(module, version) :+ "maven-metadata.xml"
-
-    Artifact(
-      urlFor(path),
-      Map.empty,
-      Map.empty,
+  ): Artifact =
+    artifactWithDefaultChecksumsAndSignature(
+      moduleVersionUrlPrefix(module, version) + "maven-metadata.xml",
       changing = true,
-      optional = false,
-      authentication = authentication
+      optional = false
     )
-      .withDefaultChecksums
-      .withDefaultSignature
-  }
 
   private def versionsFromListing[F[_]](
     module: Module,
@@ -171,14 +209,40 @@ private[coursier] class MavenRepositoryInternal(
 
   def tryListVersions(module: Module): Boolean = changing.forall(!_)
 
-  def postProcessProject(project: Project): Either[String, Project] =
-    Right {
-      Pom.addOptionalDependenciesInConfig(
-        project.copy(configurations = defaultConfigurations),
-        Set(Configuration.empty, Configuration.default),
-        Configuration.optional
+  def postProcessProject(project: Project): Either[String, Project] = {
+    val deps        = project.dependencies0
+    var hasOptional = false
+    val it          = deps.iterator
+    while (!hasOptional && it.hasNext)
+      it.next() match {
+        case (c: Variant.Configuration, dep)
+            if dep.optional0.contains(true) &&
+            (c.configuration.isEmpty || c.configuration == Configuration.default) =>
+          hasOptional = true
+        case _ =>
+      }
+    val finalDeps =
+      if (!hasOptional) deps
+      else {
+        val b   = Vector.newBuilder[(Variant, Dependency)]
+        val it2 = deps.iterator
+        while (it2.hasNext)
+          it2.next() match {
+            case (c: Variant.Configuration, dep)
+                if dep.optional0.contains(true) &&
+                (c.configuration.isEmpty || c.configuration == Configuration.default) =>
+              b += (Variant.Configuration(Configuration.optional) -> dep.copy(optional0 = None))
+            case _ =>
+          }
+        deps ++ b.result()
+      }
+    Right(
+      project.copy(
+        configurations = defaultConfigurationsWithOptional,
+        dependencies0 = finalDeps
       )
-    }
+    )
+  }
 
   def fetchVersions[F[_]](
     module: Module,
@@ -291,11 +355,21 @@ private[coursier] class MavenRepositoryInternal(
     versioningValue: Option[Version],
     fetch: Repository.Fetch[F]
   )(implicit F: Monad[F]): EitherT[F, String, Project] = {
-    val directoryPath = moduleVersionPath(module, version)
-    def pathFor(ext: String) =
-      directoryPath :+ s"$moduleNameInFileName-${versioningValue.getOrElse(version).asString}.$ext"
-    def baseModuleArtifact = projectArtifact(pathFor("module"), version)
-    def basePomArtifact    = projectArtifact(pathFor("pom"), version)
+    val urlPrefix = moduleVersionUrlPrefix(module, version)
+    val fileBase  = s"$moduleNameInFileName-${versioningValue.getOrElse(version).asString}."
+    val changing0 = changing.getOrElse(isSnapshot(version))
+    def baseModuleArtifact =
+      artifactWithDefaultChecksumsAndSignature(
+        urlPrefix + fileBase + "module",
+        changing = changing0,
+        optional = false
+      )
+    def basePomArtifact =
+      artifactWithDefaultChecksumsAndSignature(
+        urlPrefix + fileBase + "pom",
+        changing = changing0,
+        optional = false
+      )
     def pomArtifact =
       if (checkModule)
         basePomArtifact
@@ -304,6 +378,7 @@ private[coursier] class MavenRepositoryInternal(
         basePomArtifact
     def pomProjectTask = fetch(pomArtifact).flatMap(parsePom(_, pomArtifact.url))
     if (checkModule) {
+      val directoryPath = moduleVersionPath(module, version)
       val moduleProjectTask: EitherT[F, String, Either[String, Project]] =
         EitherT {
           val moduleArtifact = baseModuleArtifact
@@ -437,8 +512,12 @@ private[coursier] class MavenRepositoryInternal(
       }
       .toMap
 
-    def artifactOf(publication: Publication) = {
+    val urlPrefix = moduleVersionUrlPrefix(dependency.module, project.actualVersion0)
+    val changing0 = changing.getOrElse(isSnapshot(project.actualVersion0))
+    val projName  = project.module.name.value
+    val actualVer = project.actualVersion0
 
+    def artifactUrl(publication: Publication): String = {
       val versioning = project
         .snapshotVersioning
         .flatMap(versioning =>
@@ -448,45 +527,35 @@ private[coursier] class MavenRepositoryInternal(
             MavenAttributes.typeExtension(publication.`type`)
           )
         )
-
-      val path =
-        moduleVersionPath(dependency.module, project.actualVersion0) :+
-          project.module.name.value +
-          "-" +
-          versioning.getOrElse(project.actualVersion0).asString +
-          Some(publication.classifier.value).filter(_.nonEmpty).map("-" + _).mkString +
-          "." +
-          publication.ext.value
-
-      val changing0 = changing.getOrElse(isSnapshot(project.actualVersion0))
-
-      Artifact(
-        rootUrl + path.mkString("/", "/", ""),
-        Map.empty,
-        Map.empty,
-        changing = changing0,
-        optional = true,
-        authentication = authentication
-      )
-        .withDefaultChecksums
-        .withDefaultSignature
+      val verStr = versioning.getOrElse(actualVer).asString
+      val cls    = publication.classifier.value
+      val ext    = publication.ext.value
+      if (cls.isEmpty)
+        s"$urlPrefix$projName-$verStr.$ext"
+      else
+        s"$urlPrefix$projName-$verStr-$cls.$ext"
     }
 
-    val metadataArtifact = artifactOf(
-      Publication(
-        dependency.module.name.value,
-        Type.pom,
-        Extension.pom,
-        Classifier.empty
-      )
+    val metadataArtifact = artifactWithDefaultChecksumsAndSignature(
+      artifactUrl(
+        Publication(
+          dependency.module.name.value,
+          Type.pom,
+          Extension.pom,
+          Classifier.empty
+        )
+      ),
+      changing = changing0,
+      optional = true
     )
 
-    def artifactWithExtra(publication: Publication) = {
-      val artifact = artifactOf(publication)
-      artifact.copy(
-        extra = artifact.extra + ("metadata" -> metadataArtifact)
+    def artifactWithExtra(publication: Publication, optional: Boolean): Artifact =
+      artifactWithDefaultChecksumsAndSignature(
+        artifactUrl(publication),
+        changing = changing0,
+        optional = optional,
+        extra = Map("metadata" -> metadataArtifact)
       )
-    }
 
     lazy val defaultPublications = {
 
@@ -550,14 +619,22 @@ private[coursier] class MavenRepositoryInternal(
       }
 
       val allPubs = packagingPublicationOpt.map(_ -> false).toSeq ++ extraPubs
-      val optional = allPubs
-        .groupBy(_._1)
-        .view
-        .mapValues(_.map(_._2).forall(identity))
-        .iterator
-        .toMap
-      allPubs.map(_._1).distinct.map { pub =>
-        (pub, optional(pub))
+      allPubs match {
+        case Seq()  => Nil
+        case Seq(_) => allPubs
+        case Seq((p1, o1), (p2, o2)) =>
+          if (p1 == p2) Seq((p1, o1 && o2))
+          else allPubs
+        case _ =>
+          val optional = allPubs
+            .groupBy(_._1)
+            .view
+            .mapValues(_.map(_._2).forall(identity))
+            .iterator
+            .toMap
+          allPubs.map(_._1).distinct.map { pub =>
+            (pub, optional(pub))
+          }
       }
     }
 
@@ -587,8 +664,7 @@ private[coursier] class MavenRepositoryInternal(
       }
       .map {
         case (pub, opt) =>
-          val a = artifactWithExtra(pub).copy(optional = opt)
-          (pub, a)
+          (pub, artifactWithExtra(pub, opt))
       }
   }
 
@@ -720,15 +796,31 @@ private[coursier] object MavenRepositoryInternal {
       }.map(_.reverse)
   }
 
-  def isSnapshot(version: Version): Boolean =
-    version.repr.endsWith("SNAPSHOT") || SnapshotTimestamp.pattern.matcher(version.repr).matches()
-
-  def toBaseVersion(version: Version): String =
-    version.repr match {
-      case SnapshotTimestamp(null) => "SNAPSHOT"
-      case SnapshotTimestamp(base) => base + "SNAPSHOT"
-      case _                       => version.repr
+  private def mightBeSnapshotTimestamp(s: String): Boolean = {
+    val len = s.length
+    if (len < 17) false
+    else {
+      val last = s.charAt(len - 1)
+      last >= '0' && last <= '9' && s.indexOf('.') >= 0 && s.indexOf('-') >= 0
     }
+  }
+
+  def isSnapshot(version: Version): Boolean = {
+    val s = version.repr
+    s.endsWith("SNAPSHOT") ||
+    (mightBeSnapshotTimestamp(s) && SnapshotTimestamp.pattern.matcher(s).matches())
+  }
+
+  def toBaseVersion(version: Version): String = {
+    val s = version.repr
+    if (!mightBeSnapshotTimestamp(s)) s
+    else
+      s match {
+        case SnapshotTimestamp(null) => "SNAPSHOT"
+        case SnapshotTimestamp(base) => base + "SNAPSHOT"
+        case _                       => s
+      }
+  }
 
   def ivyLikePath(
     org: String,
@@ -793,4 +885,7 @@ private[coursier] object MavenRepositoryInternal {
     Configuration.default -> Seq(Configuration.runtime),
     Configuration.test    -> Seq(Configuration.runtime)
   )
+
+  val defaultConfigurationsWithOptional: Map[Configuration, Seq[Configuration]] =
+    defaultConfigurations + (Configuration.optional -> Seq(Configuration.default))
 }

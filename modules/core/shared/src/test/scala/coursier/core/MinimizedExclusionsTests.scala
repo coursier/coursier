@@ -30,7 +30,7 @@ object MinimizedExclusionsTests extends TestSuite {
       }
     }
 
-    test("join minimization") {
+    test("join fast paths and minimization") {
       test("specific-only subset and identity") {
         val a = MinimizedExclusions(Set(
           Organization("org.a") -> ModuleName("m1"),
@@ -43,9 +43,9 @@ object MinimizedExclusionsTests extends TestSuite {
           Organization("org.b") -> ModuleName("m3")
         ))
 
-        assert(a.join(a) == a)
-        assert(a.join(b) == a)
-        assert(b.join(a) == a)
+        assert(a.join(a) eq a)
+        assert(a.join(b) eq a)
+        assert(b.join(a) eq a)
 
         val ac = a.join(c)
         assert(ac.toSet() == (a.toSet() ++ c.toSet()))
@@ -70,17 +70,17 @@ object MinimizedExclusionsTests extends TestSuite {
           Organization("org.c") -> ModuleName("m3")
         ))
 
-        assert(byOrg.join(byOrg) == byOrg)
+        assert(byOrg.join(byOrg) eq byOrg)
         assert(
-          byOrg.join(MinimizedExclusions(Set(Organization("org.a") -> ModuleName("m1")))) == byOrg
+          byOrg.join(MinimizedExclusions(Set(Organization("org.a") -> ModuleName("m1")))) eq byOrg
         )
         assert(
-          MinimizedExclusions(Set(Organization("org.a") -> ModuleName("m1"))).join(byOrg) == byOrg
+          MinimizedExclusions(Set(Organization("org.a") -> ModuleName("m1"))).join(byOrg) eq byOrg
         )
 
         val combined = byOrg.join(byMod)
-        assert(combined.join(spec) == combined)
-        assert(spec.join(combined) == combined)
+        assert(combined.join(spec) eq combined)
+        assert(spec.join(combined) eq combined)
 
         val orgPlusSpec2 = byOrg.join(spec2)
         assert(
@@ -90,8 +90,8 @@ object MinimizedExclusionsTests extends TestSuite {
             Set(Organization("org.c") -> ModuleName("m3"))
           )
         )
-        assert(orgPlusSpec2.join(byOrg) == orgPlusSpec2)
-        assert(byOrg.join(orgPlusSpec2) == orgPlusSpec2)
+        assert(orgPlusSpec2.join(byOrg) eq orgPlusSpec2)
+        assert(byOrg.join(orgPlusSpec2) eq orgPlusSpec2)
       }
     }
   }

@@ -522,17 +522,33 @@ object Pom {
     optionalConfig: Configuration
   ): Project = {
 
-    val optionalDeps = proj.dependencies0.collect {
-      case (c: Variant.Configuration, dep)
-          if dep.optional0.contains(true) && fromConfigs(c.configuration) =>
-        Variant.Configuration(optionalConfig) -> dep.copy(optional0 = None)
-    }
+    val deps        = proj.dependencies0
+    var hasOptional = false
+    val it          = deps.iterator
+    while (!hasOptional && it.hasNext)
+      it.next() match {
+        case (c: Variant.Configuration, dep)
+            if dep.optional0.contains(true) && fromConfigs(c.configuration) =>
+          hasOptional = true
+        case _ =>
+      }
+
+    val optionalDeps =
+      if (!hasOptional) Nil
+      else
+        deps.collect {
+          case (c: Variant.Configuration, dep)
+              if dep.optional0.contains(true) && fromConfigs(c.configuration) =>
+            Variant.Configuration(optionalConfig) -> dep.copy(optional0 = None)
+        }
 
     val optConfigThing = proj.configurations.getOrElse(optionalConfig, Nil) ++
       fromConfigs.filter(_.nonEmpty)
     val configurations = proj.configurations + (optionalConfig -> optConfigThing.distinct)
 
-    proj
-      .copy(configurations = configurations, dependencies0 = proj.dependencies0 ++ optionalDeps)
+    proj.copy(
+      configurations = configurations,
+      dependencies0 = if (optionalDeps.isEmpty) deps else deps ++ optionalDeps
+    )
   }
 }

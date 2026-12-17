@@ -81,11 +81,11 @@ object ModuleName {
     s"${organization.value}:${name.value}"
 
   lazy val hasProperties =
-    organization.value.contains("$") ||
-    name.value.contains("$") ||
+    organization.value.indexOf("${") >= 0 ||
+    name.value.indexOf("${") >= 0 ||
     attributes.exists {
       case (k, v) =>
-        k.contains("$") || v.contains("$")
+        k.indexOf("${") >= 0 || v.indexOf("${") >= 0
     }
 }
 
@@ -1053,8 +1053,8 @@ object SnapshotVersioning {
     name.isEmpty && `type`.isEmpty && ext.isEmpty && classifier.isEmpty
 
   lazy val attributesHaveProperties =
-    `type`.value.contains("$") ||
-    classifier.value.contains("$")
+    `type`.value.indexOf("${") >= 0 ||
+    classifier.value.indexOf("${") >= 0
 }
 
 object Publication {
@@ -1100,13 +1100,16 @@ object ArtifactSource {
 
 private[coursier] object Validation {
   def validateCoordinate(value: String, name: String): Either[String, String] =
-    if (value.contains('/'))
+    if (value.indexOf('/') >= 0)
       Left(s"$name $value contains invalid '/' character")
-    else if (value.contains('\\'))
+    else if (value.indexOf('\\') >= 0)
       Left(s"$name $value contains invalid '\\' character")
     else
       Right(value)
 
   def assertValid(value: String, name: String): Unit =
-    validateCoordinate(value, name).fold(msg => throw new AssertionError(msg), identity)
+    if (value.indexOf('/') >= 0)
+      throw new AssertionError(s"$name $value contains invalid '/' character")
+    else if (value.indexOf('\\') >= 0)
+      throw new AssertionError(s"$name $value contains invalid '\\' character")
 }

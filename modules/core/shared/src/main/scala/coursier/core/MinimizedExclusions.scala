@@ -91,27 +91,73 @@ object MinimizedExclusions {
       ToStringHelper(this)
 
     override def apply(org: Organization, module: ModuleName): Boolean =
-      !byModule(module) &&
-      !byOrg(org) &&
-      !specific((org, module))
+      (byModule.isEmpty || !byModule(module)) &&
+      (byOrg.isEmpty || !byOrg(org)) &&
+      (specific.isEmpty || !specific((org, module)))
 
     override def join(other: ExclusionData): ExclusionData =
       other match {
         case ExcludeNone => this
         case ExcludeAll  => ExcludeAll
         case other: ExcludeSpecific =>
-          val joinedByOrg    = byOrg ++ other.byOrg
-          val joinedByModule = byModule ++ other.byModule
+          if (this eq other) this
+          else if (
+            byOrg.isEmpty && other.byOrg.isEmpty && byModule.isEmpty && other.byModule.isEmpty
+          ) {
+            val joinedSpecific =
+              if (specific.size >= other.specific.size) specific ++ other.specific
+              else other.specific ++ specific
+            if (joinedSpecific.size == specific.size) this
+            else if (joinedSpecific.size == other.specific.size) other
+            else ExcludeSpecific(byOrg, byModule, joinedSpecific)
+          }
+          else {
+            val joinedByOrg =
+              if (other.byOrg.isEmpty) byOrg
+              else if (byOrg.isEmpty) other.byOrg
+              else if (byOrg.size >= other.byOrg.size) byOrg ++ other.byOrg
+              else other.byOrg ++ byOrg
+            val joinedByModule =
+              if (other.byModule.isEmpty) byModule
+              else if (byModule.isEmpty) other.byModule
+              else if (byModule.size >= other.byModule.size) byModule ++ other.byModule
+              else other.byModule ++ byModule
 
-          val joinedSpecific =
-            specific.filter { case e @ (org, module) =>
-              !other.byOrg(org) && !other.byModule(module)
-            } ++
-              other.specific.filter { case e @ (org, module) =>
-                !byOrg(org) && !byModule(module)
-              }
+            val thisSpecific =
+              if (other.byOrg.isEmpty && other.byModule.isEmpty) specific
+              else
+                specific.filter { case (org, module) =>
+                  !other.byOrg(org) && !other.byModule(module)
+                }
+            val otherSpecific =
+              if (byOrg.isEmpty && byModule.isEmpty) other.specific
+              else
+                other.specific.filter { case (org, module) =>
+                  !byOrg(org) && !byModule(module)
+                }
+            val joinedSpecific =
+              if (otherSpecific.isEmpty) thisSpecific
+              else if (thisSpecific.isEmpty) otherSpecific
+              else if (thisSpecific.size >= otherSpecific.size) thisSpecific ++ otherSpecific
+              else otherSpecific ++ thisSpecific
 
-          ExcludeSpecific(joinedByOrg, joinedByModule, joinedSpecific)
+            if (
+              joinedByOrg.size == byOrg.size &&
+              joinedByModule.size == byModule.size &&
+              thisSpecific.size == specific.size &&
+              joinedSpecific.size == specific.size
+            )
+              this
+            else if (
+              joinedByOrg.size == other.byOrg.size &&
+              joinedByModule.size == other.byModule.size &&
+              otherSpecific.size == other.specific.size &&
+              joinedSpecific.size == other.specific.size
+            )
+              other
+            else
+              ExcludeSpecific(joinedByOrg, joinedByModule, joinedSpecific)
+          }
       }
 
     override def meet(other: ExclusionData): ExclusionData =
@@ -141,13 +187,18 @@ object MinimizedExclusions {
       (false, byOrg, byModule, specific)
 
     override def map(f: String => String): ExclusionData =
-      ExcludeSpecific(
-        byOrg.map(_.map(f)),
-        byModule.map(_.map(f)),
-        specific.map { case (org, module) =>
-          org.map(f) -> module.map(f)
-        }
-      )
+      f match {
+        case _: PropertyExpr.Substitution if !hasProperties =>
+          this
+        case _ =>
+          ExcludeSpecific(
+            byOrg.map(_.map(f)),
+            byModule.map(_.map(f)),
+            specific.map { case (org, module) =>
+              org.map(f) -> module.map(f)
+            }
+          )
+      }
 
     override def size(): Int =
       if (byOrg.nonEmpty || byModule.nonEmpty) Int.MaxValue - 1
@@ -179,9 +230,9 @@ object MinimizedExclusions {
     override def toSet(): Set[(Organization, ModuleName)] = _toSet
 
     lazy val hasProperties: Boolean =
-      byOrg.exists(_.value.contains("$")) ||
-      byModule.exists(_.value.contains("$")) ||
-      specific.exists(t => t._1.value.contains("$") || t._2.value.contains("$"))
+      byOrg.exists(_.value.indexOf("${") >= 0) ||
+      byModule.exists(_.value.indexOf("${") >= 0) ||
+      specific.exists(t => t._1.value.indexOf("${") >= 0 || t._2.value.indexOf("${") >= 0)
 
     def repr: String = {
       val entries =

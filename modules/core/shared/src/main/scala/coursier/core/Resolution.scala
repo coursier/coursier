@@ -13,7 +13,6 @@ import dataclass.{data, since}
 import java.util.concurrent.ConcurrentHashMap
 import scala.annotation.tailrec
 import scala.collection.compat._
-import scala.collection.compat.immutable.LazyList
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
 import java.util.concurrent.atomic.AtomicReferenceArray
@@ -99,22 +98,31 @@ object Resolution {
   def addDependencies(
     deps: Seq[Seq[(Variant, Dependency)]]
   ): Seq[(Variant, Dependency)] = {
-
-    val it  = deps.reverseIterator
-    var set = Set.empty[DependencyManagement.Key]
-    var acc = Seq.empty[(Variant, Dependency)]
-    while (it.hasNext) {
-      val deps0 = it.next()
-      val deps = deps0.filter {
-        case (_, dep) =>
-          !set(DependencyManagement.Key.from(dep))
+    val nonEmpty = deps.filter(_.nonEmpty)
+    if (nonEmpty.isEmpty)
+      Nil
+    else if (nonEmpty.lengthCompare(1) == 0)
+      nonEmpty.head
+    else {
+      val it  = nonEmpty.reverseIterator
+      var set = Set.empty[DependencyManagement.Key]
+      var acc = Seq.empty[(Variant, Dependency)]
+      while (it.hasNext) {
+        val deps0 = it.next()
+        val deps =
+          if (set.isEmpty) deps0
+          else
+            deps0.filter {
+              case (_, dep) =>
+                !set(DependencyManagement.Key.from(dep))
+            }
+        acc = if (acc.isEmpty) deps else acc ++ deps
+        if (it.hasNext)
+          set = set ++ deps.map { case (_, dep) => DependencyManagement.Key.from(dep) }
       }
-      acc = if (acc.isEmpty) deps else acc ++ deps
-      if (it.hasNext)
-        set = set ++ deps.map { case (_, dep) => DependencyManagement.Key.from(dep) }
-    }
 
-    acc
+      acc
+    }
   }
   @deprecated
   def hasProps(s: String): Boolean = PropertyExpr.parse(s).hasProperties
@@ -228,11 +236,104 @@ object Resolution {
   private def withProperties(
     overrides: Overrides,
     properties: PropertiesWrapper
-  ): Overrides =
-    if (overrides.hasProperties)
-      overrides.mapMap(withProperties(_, properties))
-    else
+  ): Overrides = {
+    val entries = overrides.propertyEntries
+    if (entries.isEmpty)
       overrides
+    else
+      overrides.map match {
+        case im: scala.collection.immutable.Map[
+              DependencyManagement.Key @unchecked,
+              DependencyManagement.Values @unchecked
+            ] =>
+          val valsArr = entries.valsOnlyWithProperties
+          val keysArr = entries.keysWithProperties
+          var acc     = im
+          var changed = false
+          var eh      = 0
+
+          var i = 0
+          while (i < valsArr.length) {
+            val kv = valsArr(i)
+            val v0 = withProperties(kv._2, properties)
+            if (v0 != kv._2) {
+              if (!changed) {
+                eh = overrides.entriesHash
+                changed = true
+              }
+              eh -= Overrides.entryHash(kv._1, kv._2)
+              if (v0.isEmpty)
+                acc = acc - kv._1
+              else {
+                eh += Overrides.entryHash(kv._1, v0)
+                acc = acc.updated(kv._1, v0)
+              }
+            }
+            i += 1
+          }
+
+          if (keysArr.nonEmpty) {
+            var firstChangedIdx                                                     = -1
+            var firstSubst: (DependencyManagement.Key, DependencyManagement.Values) = null
+            i = 0
+            while (i < keysArr.length && firstChangedIdx < 0) {
+              val kv    = keysArr(i)
+              val subst = withPropertiesEntry(kv, properties)
+              if ((subst ne kv) && (subst._1 != kv._1 || subst._2 != kv._2)) {
+                firstChangedIdx = i
+                firstSubst = subst
+              }
+              i += 1
+            }
+
+            if (firstChangedIdx >= 0) {
+              if (!changed) {
+                eh = overrides.entriesHash
+                changed = true
+              }
+              // Substituting properties in a key can make it equal to another entry's key, and
+              // only the first of the two ends up in the map (the other one merely fills its empty
+              // fields, via `orElse`). Remove all key-property entries first so non-key-property
+              // entries take precedence, then re-insert in deterministic `key.repr` order.
+              i = 0
+              while (i < keysArr.length) {
+                val kv = keysArr(i)
+                eh -= Overrides.entryHash(kv._1, kv._2)
+                acc = acc - kv._1
+                i += 1
+              }
+              i = 0
+              while (i < keysArr.length) {
+                val (k0, v0) =
+                  if (i < firstChangedIdx) keysArr(i)
+                  else if (i == firstChangedIdx) firstSubst
+                  else withPropertiesEntry(keysArr(i), properties)
+                val existing = acc.getOrElse(k0, null)
+                val merged =
+                  if (existing == null) v0
+                  else existing.orElse(v0)
+                if (existing != null)
+                  eh -= Overrides.entryHash(k0, existing)
+                if (merged.isEmpty) {
+                  if (existing != null)
+                    acc = acc - k0
+                }
+                else {
+                  eh += Overrides.entryHash(k0, merged)
+                  acc = acc.updated(k0, merged)
+                }
+                i += 1
+              }
+            }
+          }
+
+          if (!changed) overrides
+          else Overrides.makeWithEntriesHash(acc, overrides.mayContainGlobal, eh)
+
+        case _ =>
+          overrides.mapMap(withProperties(_, properties))
+      }
+  }
 
   private def withPropertiesEntry(
     entry: (DependencyManagement.Key, DependencyManagement.Values),
@@ -261,46 +362,88 @@ object Resolution {
   ): (Variant, Dependency) = {
 
     val (variant, dep) = variantDep
+    val variantHasProps = variant match {
+      case c: Variant.Configuration => c.configuration.value.indexOf("${") >= 0
+      case _: Variant.Attributes    => false
+    }
 
-    if (variant.asConfiguration.exists(_.parsedValue.hasProperties) || dep.hasProperties) {
+    if (variantHasProps || dep.hasProperties) {
+      val newVersion =
+        if (dep.parsedVersionConstraint.hasProperties) {
+          val v = properties.substitutionTrimmed.applyWithPropertyExpr(dep.parsedVersionConstraint)
+          if (v == dep.versionConstraint.asString) dep.versionConstraint
+          else VersionConstraint0(v)
+        }
+        else
+          dep.versionConstraint
 
-      val dep0 = dep
-        .withVersionConstraintConserve(
-          if (dep.parsedVersionConstraint.hasProperties)
-            VersionConstraint0(
-              dep.parsedVersionConstraint.applySubstitution(properties.substitutionTrimmed)
-            )
-          else
-            dep.versionConstraint
-        )
-        .copy0(
-          module = dep.module.copy(
-            organization = dep.module.organization.map(properties.substitution),
-            name = dep.module.name.map(properties.substitution)
-          ),
-          attributes = dep.attributes
-            .copy(
-              `type` = dep.attributes.`type`.map(properties.substitution),
-              classifier = dep.attributes.classifier.map(properties.substitution)
-            ),
-          variantSelector = dep.variantSelector
-            .asConfiguration
-            .map(_.map(properties.substitution))
-            .map(VariantSelector.ConfigurationBased(_))
-            .getOrElse(dep.variantSelector),
-          minimizedExclusions = dep.minimizedExclusions.map(properties.substitution)
-        )
-      val finalVariant = variant.asConfiguration match {
-        case Some(x) =>
-          val newConfig = x.map(properties.substitution)
-          Variant.Configuration(newConfig)
-        case None =>
-          variant
+      val newModule =
+        if (dep.module.hasProperties) {
+          val newOrg  = dep.module.organization.map(properties.substitution)
+          val newName = dep.module.name.map(properties.substitution)
+          if (newOrg == dep.module.organization && newName == dep.module.name) dep.module
+          else dep.module.copy(organization = newOrg, name = newName)
+        }
+        else dep.module
+
+      val newType =
+        if (dep.publication.`type`.value.indexOf("${") >= 0)
+          dep.publication.`type`.map(properties.substitution)
+        else dep.publication.`type`
+      val newClassifier =
+        if (dep.publication.classifier.value.indexOf("${") >= 0)
+          dep.publication.classifier.map(properties.substitution)
+        else dep.publication.classifier
+
+      val newVariantSelector = dep.variantSelector match {
+        case c: VariantSelector.ConfigurationBased
+            if c.configuration.value.indexOf("${") >= 0 =>
+          val newCfg = c.configuration.map(properties.substitution)
+          if (newCfg == c.configuration) c
+          else VariantSelector.ConfigurationBased(newCfg)
+        case other => other
       }
+
+      val newExclusions =
+        if (dep.minimizedExclusions.hasProperties)
+          dep.minimizedExclusions.map(properties.substitution)
+        else dep.minimizedExclusions
+
+      val dep0 =
+        if (
+          (newModule eq dep.module) &&
+          newType == dep.publication.`type` &&
+          newClassifier == dep.publication.classifier &&
+          (newVariantSelector eq dep.variantSelector) &&
+          (newExclusions eq dep.minimizedExclusions)
+        )
+          if (newVersion eq dep.versionConstraint) dep
+          else dep.withVersionConstraintConserve(newVersion)
+        else
+          dep
+            .withVersionConstraintConserve(newVersion)
+            .copy0(
+              module = newModule,
+              attributes = Attributes(newType, newClassifier),
+              variantSelector = newVariantSelector,
+              minimizedExclusions = newExclusions
+            )
+
+      val finalVariant =
+        if (variantHasProps)
+          variant match {
+            case x: Variant.Configuration =>
+              val newConfig = x.configuration.map(properties.substitution)
+              if (newConfig == x.configuration) variant
+              else Variant.Configuration(newConfig)
+            case _ => variant
+          }
+        else variant
 
       // FIXME The content of the optional tag may also be a property in
       // the original POM. Maybe not parse it that earlier?
-      finalVariant -> dep0
+      if ((finalVariant eq variant) && (dep0 eq dep)) variantDep
+      else finalVariant -> dep0
     }
     else
       variantDep
@@ -316,81 +459,175 @@ object Resolution {
     reconciliation: Option[Module => ConstraintReconciliation],
     preserveOrder: Boolean = false
   ): (Seq[Dependency], Seq[Dependency], Map[Module, VersionConstraint0]) = {
-    def reconcilerByMod(mod: Module): ConstraintReconciliation =
-      reconciliation match {
-        case Some(f) => f(mod)
-        case _       => ConstraintReconciliation.Default
-      }
-    // Performance sensitive, hence the use of a mutable map
-    val constraints = mutable.HashMap[Module, mutable.ArrayBuffer[VersionConstraint0]]()
-    for { dep <- dependencies }
-      if (dep.overridesMap.mayContainGlobal) {
-        val globalEntries = dep.overridesMap.globalVersionConstraints
-        val it            = globalEntries.iterator
-        while (it.hasNext) {
-          val (mod, constraint) = it.next()
-          val b = constraints.getOrElseUpdate(
-            mod,
-            mutable.ArrayBuffer[VersionConstraint0]()
-          )
-          b += constraint
+    if (dependencies.isEmpty)
+      (Vector.empty, Vector.empty, Map.empty)
+    else {
+      def reconcilerByMod(mod: Module): ConstraintReconciliation =
+        reconciliation match {
+          case Some(f) => f(mod)
+          case _       => ConstraintReconciliation.Default
         }
-      }
-    val dependencies0 = dependencies.toVector
-    val mergedByModVer = dependencies0
-      .groupBy(dep => dep.module)
-      .map { case (module, deps) =>
-        val forcedVersionOpt = forceVersions.get(module)
-          .orElse(forceVersions.get(module.copy(organization = Organization("*"))))
-          .orElse(forceVersions.get(module.copy(name = ModuleName("*"))))
 
-        module -> {
-          forcedVersionOpt match {
-            case None =>
-              val fromConstraints = constraints.getOrElse(module, Nil)
-              if (deps.lengthCompare(1) == 0 && fromConstraints.isEmpty)
-                (Right(deps), Some(deps.head.versionConstraint))
-              else {
-                val versions0  = deps.map(_.versionConstraint) ++ fromConstraints
-                val reconciler = reconcilerByMod(module)
-                val versionOpt = reconciler.reconcile(versions0)
+      // Performance sensitive, hence the use of mutable maps
+      val byModule = new java.util.LinkedHashMap[Module, mutable.ArrayBuffer[Dependency]]()
+      var constraints: mutable.HashMap[Module, mutable.ArrayBuffer[VersionConstraint0]] = null
 
-                (
-                  versionOpt match {
-                    case Some(version) => Right(deps.map(_.withVersionConstraintConserve(version)))
-                    case None          => Left(deps)
-                  },
-                  versionOpt
-                )
-              }
-
-            case Some(forcedVersion) =>
-              (Right(deps.map(_.withVersionConstraintConserve(forcedVersion))), Some(forcedVersion))
+      val depIt = dependencies.iterator
+      while (depIt.hasNext) {
+        val dep = depIt.next()
+        if (dep.overridesMap.mayContainGlobal) {
+          val globalEntries = dep.overridesMap.globalVersionConstraints
+          if (globalEntries.nonEmpty) {
+            if (constraints == null)
+              constraints = new mutable.HashMap[Module, mutable.ArrayBuffer[VersionConstraint0]]()
+            val it = globalEntries.iterator
+            while (it.hasNext) {
+              val (mod, constraint) = it.next()
+              val b = constraints.getOrElseUpdate(
+                mod,
+                mutable.ArrayBuffer[VersionConstraint0]()
+              )
+              b += constraint
+            }
           }
         }
+        val mod = dep.module
+        var buf = byModule.get(mod)
+        if (buf == null) {
+          buf = new mutable.ArrayBuffer[Dependency](4)
+          byModule.put(mod, buf)
+        }
+        buf += dep
       }
 
-    val merged =
-      if (preserveOrder)
-        dependencies0
-          .map(_.module)
-          .distinct
-          .map(mergedByModVer(_))
-      else
-        mergedByModVer
-          .values
-          .toVector
+      val hasForceVersions = forceVersions.nonEmpty
+      val hasWildcardForce = hasForceVersions && forceVersions.keysIterator.exists { m =>
+        m.organization == Organization("*") || m.name == ModuleName("*")
+      }
 
-    (
-      merged
-        .collect { case (Left(dep), _) => dep }
-        .flatten,
-      merged
-        .collect { case (Right(dep), _) => dep }
-        .flatten,
-      mergedByModVer
-        .collect { case (mod, (_, Some(ver))) => mod -> ver }
-    )
+      val conflictsB = Vector.newBuilder[Dependency]
+      val mergedB    = Vector.newBuilder[Dependency]
+      val versionsB  = Map.newBuilder[Module, VersionConstraint0]
+
+      val entryIt = byModule.entrySet().iterator()
+      while (entryIt.hasNext) {
+        val entry   = entryIt.next()
+        val module  = entry.getKey
+        val depsBuf = entry.getValue
+
+        val forcedVersionOpt =
+          if (!hasForceVersions) None
+          else {
+            val exact = forceVersions.get(module)
+            if (exact.isDefined || !hasWildcardForce) exact
+            else
+              forceVersions.get(module.copy(organization = Organization("*")))
+                .orElse(forceVersions.get(module.copy(name = ModuleName("*"))))
+          }
+
+        forcedVersionOpt match {
+          case Some(forcedVersion) =>
+            var i = 0
+            val n = depsBuf.size
+            while (i < n) {
+              mergedB += depsBuf(i).withVersionConstraintConserve(forcedVersion)
+              i += 1
+            }
+            versionsB += (module -> forcedVersion)
+
+          case None =>
+            val fromConstraints =
+              if (constraints == null) null
+              else constraints.getOrElse(module, null)
+            val n = depsBuf.size
+            if (n == 1 && (fromConstraints == null || fromConstraints.isEmpty)) {
+              val dep = depsBuf(0)
+              mergedB += dep
+              versionsB += (module -> dep.versionConstraint)
+            }
+            else {
+              val firstVer = depsBuf(0).versionConstraint
+              var allSame  = true
+              var i        = 1
+              while (allSame && i < n) {
+                if (depsBuf(i).versionConstraint != firstVer)
+                  allSame = false
+                i += 1
+              }
+              if (allSame && fromConstraints != null) {
+                var j = 0
+                val m = fromConstraints.size
+                while (allSame && j < m) {
+                  if (fromConstraints(j) != firstVer)
+                    allSame = false
+                  j += 1
+                }
+              }
+
+              val reconciler = reconcilerByMod(module)
+              val isStandardReconciler =
+                reconciler == ConstraintReconciliation.Default ||
+                reconciler == ConstraintReconciliation.Relaxed ||
+                reconciler == ConstraintReconciliation.Strict ||
+                reconciler == ConstraintReconciliation.SemVer
+
+              if (allSame && isStandardReconciler && firstVer.isValid) {
+                mergedB ++= depsBuf
+                versionsB += (module -> firstVer)
+              }
+              else {
+                val versions0: Seq[VersionConstraint0] =
+                  if (isStandardReconciler) {
+                    val seen = new mutable.ArrayBuffer[VersionConstraint0](4)
+                    var k    = 0
+                    while (k < n) {
+                      val v = depsBuf(k).versionConstraint
+                      if (!seen.contains(v))
+                        seen += v
+                      k += 1
+                    }
+                    if (fromConstraints != null) {
+                      var j = 0
+                      val m = fromConstraints.size
+                      while (j < m) {
+                        val v = fromConstraints(j)
+                        if (!seen.contains(v))
+                          seen += v
+                        j += 1
+                      }
+                    }
+                    seen.toVector
+                  }
+                  else {
+                    val versionsB0 = Vector.newBuilder[VersionConstraint0]
+                    var k          = 0
+                    while (k < n) {
+                      versionsB0 += depsBuf(k).versionConstraint
+                      k += 1
+                    }
+                    if (fromConstraints != null)
+                      versionsB0 ++= fromConstraints
+                    versionsB0.result()
+                  }
+
+                reconciler.reconcile(versions0) match {
+                  case Some(version) =>
+                    var k = 0
+                    while (k < n) {
+                      mergedB += depsBuf(k).withVersionConstraintConserve(version)
+                      k += 1
+                    }
+                    versionsB += (module -> version)
+                  case None =>
+                    conflictsB ++= depsBuf
+                }
+              }
+            }
+        }
+      }
+
+      (conflictsB.result(), mergedB.result(), versionsB.result())
+    }
   }
 
   @deprecated("", "2.1.25")
@@ -429,19 +666,22 @@ object Resolution {
     forceDepMgmtVersions: Boolean,
     keptDependencyManagement: Overrides
   ): Overrides = {
-    val versions = versionsGrouped.collect {
-      case (k, l)
-          if !rawOverrides.contains(k) && l.exists(_._2.versionConstraint.asString.nonEmpty) =>
-        k -> l.map(_._2.versionConstraint.asString).filter(_.nonEmpty)
-    }
+    val versions =
+      if (forceDepMgmtVersions) Map.empty[DependencyManagement.Key, Seq[String]]
+      else
+        versionsGrouped.collect {
+          case (k, l)
+              if !rawOverrides.contains(k) && l.exists(_._2.versionConstraint.asString.nonEmpty) =>
+            k -> l.map(_._2.versionConstraint.asString).filter(_.nonEmpty)
+        }
+    val hasVersions = versions.nonEmpty
     val map = keptDependencyManagement
       .transform {
         case (k, v) =>
-          val clearVersion = !forceDepMgmtVersions &&
-            versions
-              .get(k)
-              .getOrElse(Nil)
-              .exists(_ != v.versionConstraint.asString)
+          val clearVersion = hasVersions && {
+            val vs = versions.getOrElse(k, null)
+            vs != null && vs.exists(_ != v.versionConstraint.asString)
+          }
           val newConfig  = Configuration.empty
           val newVersion = if (clearVersion) VersionConstraint0.empty else v.versionConstraint
           val values =
@@ -497,107 +737,131 @@ object Resolution {
     forceDepMgmtVersions: Boolean,
     ignoreOptionalFromDepMgmt: Boolean,
     keepVariant: Variant => Boolean
-  ): Seq[(Variant, Dependency)] = {
+  ): Seq[(Variant, Dependency)] =
+    if (rawDependencies.isEmpty) Nil
+    else {
+      val propertiesWrapper    = new PropertiesWrapper(properties)
+      val dependencies         = withProperties0(rawDependencies, propertiesWrapper)
+      val overridesOpt         = rawOverridesOpt.map(withProperties(_, propertiesWrapper))
+      val dependencyManagement = withProperties(rawDependencyManagement, propertiesWrapper)
 
-    val propertiesWrapper    = new PropertiesWrapper(properties)
-    val dependencies         = withProperties0(rawDependencies, propertiesWrapper)
-    val overridesOpt         = rawOverridesOpt.map(withProperties(_, propertiesWrapper))
-    val dependencyManagement = withProperties(rawDependencyManagement, propertiesWrapper)
+      // See http://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html#Dependency_Management
 
-    // See http://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html#Dependency_Management
-
-    lazy val versionsGrouped: Map[DependencyManagement.Key, Seq[(Variant, Dependency)]] =
-      dependencies
-        .filter {
-          case (variant, _) =>
-            variant.isEmpty || keepVariant(variant)
-        }
-        .groupBy(_._2.depManagementKey)
-    lazy val keptDependencyManagement = dependencyManagement
-      .filter {
-        case (k, v) =>
-          v.config.isEmpty || keepVariant(Variant.Configuration(v.config))
-      }
-    lazy val dictForOverridesOpt = rawOverridesOpt.map { rawOverrides =>
-      val key = (
-        "dictForOverridesOpt",
-        versionsGrouped,
-        forceDepMgmtVersions,
-        keptDependencyManagement
-      )
-      // Performance hotspot, we repeat this operation with the same inputs so memoisation is beneficial
-      // But `rawOverrides` is typically a large HashMap, so if that were include in the key of a global
-      // cache the equality check before confirming a cache hit is rather large. Instead, we have host
-      // the cache _within_ `rawOverrides`. In practice we get the same instance here for many dependencies
-      // and cache hits are more common that misses.
-      rawOverrides.cached(key)(dictForOverrideMapImpl(
-        rawOverrides,
-        versionsGrouped,
-        forceDepMgmtVersions,
-        keptDependencyManagement
-      ))
-    }
-    val overridesOrEmpty = overridesOpt.getOrElse(Overrides.empty)
-
-    def dict(key: DependencyManagement.Key): Option[DependencyManagement.Values] =
-      overridesOrEmpty.map.getOrElse(key, null) match {
-        case null => dependencyManagement.get(key)
-        case prev =>
-          dependencyManagement.map.getOrElse(key, null) match {
-            case null   => Some(prev)
-            case values => Some(prev.orElse(values))
+      lazy val versionsGrouped: Map[DependencyManagement.Key, Seq[(Variant, Dependency)]] =
+        dependencies
+          .filter {
+            case (variant, _) =>
+              variant.isEmpty || keepVariant(variant)
           }
-      }
-
-    dependencies.map {
-      case (variant0, dep0) =>
-        var variant = variant0
-        var dep     = dep0
-
-        for (mgmtValues <- dict(dep0.depManagementKey)) {
-          val useManagedVersion = mgmtValues.versionConstraint.asString.nonEmpty && (
-            forceDepMgmtVersions ||
-            overridesOpt.isEmpty ||
-            dep.versionConstraint.asString.isEmpty ||
-            overridesOpt.exists(_.contains(dep0.depManagementKey))
+          .groupBy(_._2.depManagementKey)
+      lazy val keptDependencyManagement =
+        dependencyManagement.filterByKeepVariant(keepVariant)
+      lazy val dictForOverridesOpt = rawOverridesOpt.map { rawOverrides =>
+        if (keptDependencyManagement.isEmpty)
+          rawOverrides
+        else {
+          val key = (
+            "dictForOverridesOpt",
+            versionsGrouped,
+            forceDepMgmtVersions,
+            keptDependencyManagement
           )
-          if (useManagedVersion)
-            dep = dep.withVersionConstraintConserve(mgmtValues.versionConstraint)
+          // Performance hotspot, we repeat this operation with the same inputs so memoisation is beneficial
+          // But `rawOverrides` is typically a large HashMap, so if that were include in the key of a global
+          // cache the equality check before confirming a cache hit is rather large. Instead, we have host
+          // the cache _within_ `rawOverrides`. In practice we get the same instance here for many dependencies
+          // and cache hits are more common that misses.
+          rawOverrides.cached(key)(dictForOverrideMapImpl(
+            rawOverrides,
+            versionsGrouped,
+            forceDepMgmtVersions,
+            keptDependencyManagement
+          ))
+        }
+      }
+      val overridesMapOrEmpty = overridesOpt.getOrElse(Overrides.empty).map
+      val depMgmtMap          = dependencyManagement.map
+      val hasOverrides        = overridesOpt.isDefined
+      val nonEmptyDictForOverridesOpt =
+        dictForOverridesOpt.filter(_.nonEmpty)
 
-          if (mgmtValues.minimizedExclusions.nonEmpty) {
-            val newExcl = dep.minimizedExclusions.join(mgmtValues.minimizedExclusions)
-            if (dep.minimizedExclusions != newExcl)
-              dep = dep.copy(minimizedExclusions = newExcl)
+      dependencies.map {
+        case variantDep @ (variant0, dep0) =>
+          var variant      = variant0
+          var newVersion   = dep0.versionConstraint
+          var newExcl      = dep0.minimizedExclusions
+          var newOptional  = dep0.optional0
+          var newOverrides = dep0.overridesMap
+
+          val key           = dep0.depManagementKey
+          val fromOverrides = if (hasOverrides) overridesMapOrEmpty.getOrElse(key, null) else null
+          val fromDepMgmt   = depMgmtMap.getOrElse(key, null)
+          val mgmtValues =
+            if (fromOverrides == null) fromDepMgmt
+            else if (fromDepMgmt == null) fromOverrides
+            else fromOverrides.orElse(fromDepMgmt)
+
+          if (mgmtValues != null) {
+            val useManagedVersion = mgmtValues.versionConstraint.asString.nonEmpty && (
+              forceDepMgmtVersions ||
+              !hasOverrides ||
+              newVersion.asString.isEmpty ||
+              fromOverrides != null
+            )
+            if (useManagedVersion)
+              newVersion = mgmtValues.versionConstraint
+
+            if (mgmtValues.minimizedExclusions.nonEmpty)
+              newExcl = newExcl.join(mgmtValues.minimizedExclusions)
           }
-        }
 
-        for (mgmtValues <- dependencyManagement.get(dep0.depManagementKey)) {
+          if (fromDepMgmt != null) {
+            if (fromDepMgmt.config.nonEmpty && variant.isEmpty)
+              variant = Variant.Configuration(fromDepMgmt.config)
 
-          if (mgmtValues.config.nonEmpty && variant.isEmpty)
-            variant = Variant.Configuration(mgmtValues.config)
-
-          if (
-            !ignoreOptionalFromDepMgmt &&
-            mgmtValues.optional0.contains(true) &&
-            !dep.optional0.contains(true)
-          )
-            dep = dep.copy(optional0 = mgmtValues.optional0)
-        }
-
-        for (dictForOverrides <- dictForOverridesOpt if dictForOverrides.nonEmpty) {
-          // Memoized for the same reason as `dictForOverridesOpt` above: many dependencies
-          // share the same (interned) `overridesMap` instances, making cache hits frequent,
-          // while the merge itself requires a full map copy.
-          val newOverrides = dictForOverrides.cached(("addOverrides", dep.overridesMap)) {
-            Overrides.add(dictForOverrides, dep.overridesMap)
+            if (
+              !ignoreOptionalFromDepMgmt &&
+              fromDepMgmt.optional0.contains(true) &&
+              !newOptional.contains(true)
+            )
+              newOptional = fromDepMgmt.optional0
           }
-          if (dep.overridesMap != newOverrides)
-            dep = dep.copy(overridesMap = newOverrides)
-        }
 
-        (variant, dep)
+          if (nonEmptyDictForOverridesOpt.isDefined) {
+            val dictForOverrides = nonEmptyDictForOverridesOpt.get
+            val updatedOverrides =
+              if (newOverrides.isEmpty) dictForOverrides
+              else
+                // Memoized for the same reason as `dictForOverridesOpt` above: many dependencies
+                // share the same (interned) `overridesMap` instances, making cache hits frequent,
+                // while the merge itself requires a full map copy.
+                dictForOverrides.cached(("addOverrides", newOverrides)) {
+                  Overrides.add(dictForOverrides, newOverrides)
+                }
+            if (newOverrides != updatedOverrides)
+              newOverrides = updatedOverrides
+          }
+
+          val dep =
+            if (
+              newVersion == dep0.versionConstraint &&
+              newExcl == dep0.minimizedExclusions &&
+              newOptional == dep0.optional0 &&
+              newOverrides == dep0.overridesMap
+            )
+              dep0
+            else
+              dep0.copy(
+                versionConstraint = newVersion,
+                minimizedExclusions = newExcl,
+                optional0 = newOptional,
+                overridesMap = newOverrides
+              )
+
+          if ((variant eq variant0) && (dep eq dep0)) variantDep
+          else (variant, dep)
+      }
     }
-  }
 
   @deprecated("Use depsWithDependencyManagement0 instead", "2.1.25")
   def depsWithDependencyManagement(
@@ -709,26 +973,38 @@ object Resolution {
     if (dep.optional0.contains(false)) dep.copy(optional0 = None)
     else dep
 
+  private def withMinimizedExclusions(
+    dependencies: Seq[(Variant, Dependency)],
+    minimizedExclusions: MinimizedExclusions
+  ): Seq[(Variant, Dependency)] =
+    if (minimizedExclusions.isEmpty)
+      dependencies
+    else if (minimizedExclusions == MinimizedExclusions.one)
+      Nil
+    else {
+      val b  = Vector.newBuilder[(Variant, Dependency)]
+      val it = dependencies.iterator
+      while (it.hasNext) {
+        val configDep @ (config, dep) = it.next()
+        if (minimizedExclusions(dep.module.organization, dep.module.name)) {
+          val newExcl = dep.minimizedExclusions.join(minimizedExclusions)
+          b += (
+            if (newExcl eq dep.minimizedExclusions) configDep
+            else config -> dep.copy(minimizedExclusions = newExcl)
+          )
+        }
+      }
+      b.result()
+    }
+
   /** Filters `dependencies` with `exclusions`.
     */
   def withExclusions0(
     dependencies: Seq[(Variant, Dependency)],
     exclusions: Set[(Organization, ModuleName)]
-  ): Seq[(Variant, Dependency)] = {
-    val minimizedExclusions = MinimizedExclusions(exclusions)
-
-    dependencies
-      .filter {
-        case (_, dep) =>
-          minimizedExclusions(dep.module.organization, dep.module.name)
-      }
-      .map {
-        case configDep @ (config, dep) =>
-          val newExcl = dep.minimizedExclusions.join(minimizedExclusions)
-          if (dep.minimizedExclusions == newExcl) configDep
-          else config -> dep.copy(minimizedExclusions = newExcl)
-      }
-  }
+  ): Seq[(Variant, Dependency)] =
+    if (exclusions.isEmpty) dependencies
+    else withMinimizedExclusions(dependencies, MinimizedExclusions(exclusions))
 
   @deprecated("Use withExclusions0 instead", "2.1.25")
   def withExclusions(
@@ -939,148 +1215,207 @@ object Resolution {
 
     val (parents0, parentCycleOpt) = parentsAndCycle(project, projectCache)
 
-    val parentProperties0 = LazyProperties.merge(parents0.map(_.properties))
-
-    val projectWithProperties: Project = withFinalProperties(
-      project.copy(properties = LazyProperties.merge(parentProperties0, project.properties))
-    )
-
     val actualConfigOrError = finalSelector(
       from,
-      if (projectWithProperties.variants.isEmpty)
-        Some(projectWithProperties.configurations.keySet)
+      if (project.variants.isEmpty)
+        Some(project.configurations.keySet)
       else
         None,
       defaultConfiguration,
       defaultAttributes
     )
 
-    val project0 = actualConfigOrError match {
-      case Right(attr: VariantSelector.AttributesBased) =>
-        projectWithProperties.copy(
-          dependencies0 = projectWithProperties.dependencies0.map {
-            case (v: Variant.Attributes, dep) =>
-              val variantSelectorOverride = dep.variantSelector match {
-                case a: VariantSelector.AttributesBased if a.isEmpty =>
-                  Some(attr)
-                case _ =>
-                  None
-              }
-              val dep0 = variantSelectorOverride.fold(dep)(vs => dep.copy(variantSelector = vs))
-              (v, dep0)
-            case other => other
-          }
-        )
-      case Right(_: VariantSelector.ConfigurationBased) => projectWithProperties
-      case Left(_)                                      => projectWithProperties
-    }
-    val properties = project0.properties.toMap
-
     val configurationsOrVariantOrError = parentCycleOpt.toLeft(()).flatMap { _ =>
       actualConfigOrError
     }.flatMap {
       case c: VariantSelector.ConfigurationBased =>
-        Right(Right(parentConfigurations(c.configuration, project0.configurations)))
+        Right(Right(parentConfigurations(c.configuration, project.configurations)))
       case attr: VariantSelector.AttributesBased =>
-        project0.variantFor(attr).map(Left(_))
+        project.variantFor(attr).map(Left(_))
     }
 
-    val withProvidedOpt =
-      if (keepProvidedDependencies) Some(Configuration.provided)
-      else None
-    val keepConfigOpt = actualConfigOrError match {
-      case Right(c: VariantSelector.ConfigurationBased) =>
-        Some {
-          (
-            c.configuration,
-            project0.allConfigurations.get(c.configuration).map(_ ++ withProvidedOpt)
-          )
-        }
-      case Right(_: VariantSelector.AttributesBased) =>
-        None
-      case Left(_) =>
-        None
-    }
-
-    val rawDeps = withExclusions0(
-      // 2.1 & 2.2
-      depsWithDependencyManagement0(
-        // 1.7
-        project0.dependencies0,
-        properties,
-        Option.when(enableDependencyOverrides)(from.overridesMap),
-        project0.overrides,
-        forceDepMgmtVersions = forceDepMgmtVersions,
-        ignoreOptionalFromDepMgmt = ignoreOptionalFromDepMgmt,
-        keepVariant = keepConfigOpt match {
-          case Some((actualConfig, keepConfigOpt0)) =>
-            (variant: Variant) =>
-              variant.asConfiguration.exists { config =>
-                keepConfigOpt0 match {
-                  case Some(keep) => keep.contains(config)
-                  case None       => config == actualConfig
-                }
+    configurationsOrVariantOrError match {
+      case Left(err) => Left(err)
+      case Right(configurationsOrVariant0) =>
+        val fromExclusions = from.minimizedExclusions
+        if (project.dependencies0.isEmpty || fromExclusions == MinimizedExclusions.one) Right(Nil)
+        else {
+          val withProvidedOpt =
+            if (keepProvidedDependencies) Some(Configuration.provided)
+            else None
+          val keepConfigOpt = actualConfigOrError match {
+            case Right(c: VariantSelector.ConfigurationBased) =>
+              Some {
+                (
+                  c.configuration,
+                  project.allConfigurations.get(c.configuration).map(_ ++ withProvidedOpt)
+                )
               }
-          case None =>
-            // TODO attributes
-            (variant: Variant) => false
-        }
-      ),
-      from.minimizedExclusions.toSet()
-    )
-
-    configurationsOrVariantOrError.map { configurationsOrVariant0 =>
-      rawDeps.flatMap {
-        case (variant0, dep0) =>
-          // Dependencies from Maven verify
-          //   dep.configuration.isEmpty
-          // and expect dep.configuration to be filled here
-
-          val dep =
-            if (from.optional0.contains(true) && !dep0.optional0.contains(true))
-              dep0.copy(optional0 = Some(true))
-            else
-              withNormalizedOptional(dep0)
-
-          val variant: Variant =
-            if (variant0.isEmpty)
-              Variant.Configuration(Configuration.compile)
-            else
-              variant0
-
-          def default = variant match {
-            case c: Variant.Configuration =>
-              if (configurationsOrVariant0.exists(_.contains(c.configuration))) Seq(dep)
-              else Nil
-            case a: Variant.Attributes =>
-              if (configurationsOrVariant0.left.exists(_ == a)) Seq(dep)
-              else Nil
+            case Right(_: VariantSelector.AttributesBased) =>
+              None
+            case Left(_) =>
+              None
+          }
+          val keepVariant: Variant => Boolean = keepConfigOpt match {
+            case Some((actualConfig, keepConfigOpt0)) =>
+              keepConfigOpt0 match {
+                case Some(keep) =>
+                  (variant: Variant) =>
+                    variant match {
+                      case c: Variant.Configuration => keep.contains(c.configuration)
+                      case _: Variant.Attributes    => false
+                    }
+                case None =>
+                  (variant: Variant) =>
+                    variant match {
+                      case c: Variant.Configuration => c.configuration == actualConfig
+                      case _: Variant.Attributes    => false
+                    }
+              }
+            case None =>
+              // TODO attributes
+              (_: Variant) => false
           }
 
-          if (dep.variantSelector.nonEmpty)
-            default
-          else
-            keepConfigOpt match {
-              case Some((actualConfig, keepConfigOpt0)) =>
-                keepConfigOpt0.fold(default) { keep =>
-                  if (variant.asConfiguration.exists(keep)) {
-                    val depConfig =
-                      if (
-                        actualConfig == Configuration.test || actualConfig == Configuration.runtime
-                      )
-                        Configuration.runtime
-                      else
-                        defaultConfiguration
+          // Drop dependencies whose scope/variant is statically known not to match either
+          // `keepVariant` or `configurationsOrVariant0` (e.g. `test` / `provided` deps when
+          // resolving `default(runtime)`), avoiding property substitution and dependency
+          // management work on them.
+          val candidateDeps0 = project.dependencies0.filter {
+            case (c: Variant.Configuration, _) =>
+              val cfg = c.configuration
+              cfg.isEmpty ||
+              cfg.value.indexOf("${") >= 0 ||
+              keepVariant(c) ||
+              configurationsOrVariant0.exists(_.contains(cfg))
+            case (a: Variant.Attributes, _) =>
+              a.isEmpty || configurationsOrVariant0.left.exists(_ == a)
+          }
 
-                    Seq(dep.copy(variantSelector = VariantSelector.ConfigurationBased(depConfig)))
-                  }
-                  else
-                    Nil
+          if (candidateDeps0.isEmpty) Right(Nil)
+          else {
+            val parentProperties0 = LazyProperties.merge(parents0.map(_.properties))
+
+            val projectWithProperties: Project = withFinalProperties(
+              project.copy(properties = LazyProperties.merge(parentProperties0, project.properties))
+            )
+
+            val candidateDeps = actualConfigOrError match {
+              case Right(attr: VariantSelector.AttributesBased) =>
+                candidateDeps0.map {
+                  case (v: Variant.Attributes, dep) =>
+                    val variantSelectorOverride = dep.variantSelector match {
+                      case a: VariantSelector.AttributesBased if a.isEmpty =>
+                        Some(attr)
+                      case _ =>
+                        None
+                    }
+                    val dep0 =
+                      variantSelectorOverride.fold(dep)(vs => dep.copy(variantSelector = vs))
+                    (v, dep0)
+                  case other => other
                 }
-              case None =>
-                default
+              case _ => candidateDeps0
             }
-      }
+            val properties = projectWithProperties.properties.toMap
+
+            // 2.1 & 2.2
+            val rawDeps = depsWithDependencyManagement0(
+              // 1.7
+              candidateDeps,
+              properties,
+              Option.when(enableDependencyOverrides)(from.overridesMap),
+              projectWithProperties.overrides,
+              forceDepMgmtVersions = forceDepMgmtVersions,
+              ignoreOptionalFromDepMgmt = ignoreOptionalFromDepMgmt,
+              keepVariant = keepVariant
+            )
+
+            val fromExclusionsEmpty = fromExclusions.isEmpty
+            val fromIsOptional      = from.optional0.contains(true)
+            val b                   = Vector.newBuilder[Dependency]
+            val it                  = rawDeps.iterator
+            while (it.hasNext) {
+              val (variant0, dep0) = it.next()
+              // Dependencies from Maven verify
+              //   dep.configuration.isEmpty
+              // and expect dep.configuration to be filled here
+
+              val variant: Variant =
+                if (variant0.isEmpty)
+                  Variant.Configuration(Configuration.compile)
+                else
+                  variant0
+
+              var keepDep                      = false
+              var newSelector: VariantSelector = dep0.variantSelector
+
+              if (dep0.variantSelector.nonEmpty)
+                keepDep = variant match {
+                  case c: Variant.Configuration =>
+                    configurationsOrVariant0.exists(_.contains(c.configuration))
+                  case a: Variant.Attributes =>
+                    configurationsOrVariant0.left.exists(_ == a)
+                }
+              else
+                keepConfigOpt match {
+                  case Some((actualConfig, Some(keep))) =>
+                    if (
+                      variant match {
+                        case c: Variant.Configuration => keep.contains(c.configuration)
+                        case _: Variant.Attributes    => false
+                      }
+                    ) {
+                      keepDep = true
+                      val depConfig =
+                        if (
+                          actualConfig == Configuration.test || actualConfig == Configuration.runtime
+                        )
+                          Configuration.runtime
+                        else
+                          defaultConfiguration
+                      newSelector = VariantSelector.ConfigurationBased(depConfig)
+                    }
+                  case _ =>
+                    keepDep = variant match {
+                      case c: Variant.Configuration =>
+                        configurationsOrVariant0.exists(_.contains(c.configuration))
+                      case a: Variant.Attributes =>
+                        configurationsOrVariant0.left.exists(_ == a)
+                    }
+                }
+
+              if (
+                keepDep &&
+                (fromExclusionsEmpty || fromExclusions(dep0.module.organization, dep0.module.name))
+              ) {
+                val newOptional =
+                  if (fromIsOptional && !dep0.optional0.contains(true)) Some(true)
+                  else if (dep0.optional0.contains(false)) None
+                  else dep0.optional0
+                val newExcl =
+                  if (fromExclusionsEmpty) dep0.minimizedExclusions
+                  else dep0.minimizedExclusions.join(fromExclusions)
+
+                val dep =
+                  if (
+                    newOptional == dep0.optional0 &&
+                    newSelector == dep0.variantSelector &&
+                    (newExcl eq dep0.minimizedExclusions)
+                  )
+                    dep0
+                  else
+                    dep0.copy(
+                      optional0 = newOptional,
+                      variantSelector = newSelector,
+                      minimizedExclusions = newExcl
+                    )
+                b += dep
+              }
+            }
+            Right(b.result())
+          }
+        }
     }
   }
 
@@ -1392,8 +1727,28 @@ object Resolution {
       dependencySet = dependencySet,
       conflicts = conflicts,
       errorCache = errorCache,
-      finalDependenciesCache = finalDependenciesCache ++ finalDependenciesCache0.asScala
+      finalDependenciesCache =
+        if (finalDependenciesCache0.isEmpty) finalDependenciesCache
+        else finalDependenciesCache ++ finalDependenciesCache0.asScala
     )
+
+  private def withExtraAndForceProperties(
+    p: Project,
+    hasExtraOrForceProps: Boolean,
+    forcePropKeys: Set[String],
+    forcePropVec: Vector[(String, String)]
+  ): Project =
+    if (!hasExtraOrForceProps) p
+    else
+      p.copy(
+        properties = LazyProperties.merge(
+          Seq(
+            extraProperties,
+            LazyProperties.filterKeysNotIn(p.properties, forcePropKeys),
+            forcePropVec
+          )
+        )
+      )
 
   def addToProjectCache0(
     projects: (Resolution.ModuleVersionConstraint, (ArtifactSource, Project))*
@@ -1410,23 +1765,20 @@ object Resolution {
       s"Projects already added in resolution: ${duplicates.mkString(", ")}"
     )
 
+    val hasExtraOrForceProps = extraProperties.nonEmpty || forceProperties.nonEmpty
+    val forcePropKeys = if (forceProperties.nonEmpty) forceProperties.keySet else Set.empty[String]
+    val forcePropVec  = if (forceProperties.nonEmpty) forceProperties.toVector else Vector.empty
+
     copy(
-      finalDependenciesCache = finalDependenciesCache ++ finalDependenciesCache0.asScala,
+      finalDependenciesCache =
+        if (finalDependenciesCache0.isEmpty) finalDependenciesCache
+        else finalDependenciesCache ++ finalDependenciesCache0.asScala,
       projectCache0 =
         projectCache0 ++ projects.map {
           case (modVer, (s, p)) =>
-            val p0 =
-              withDependencyManagement(
-                p.copy(
-                  properties = LazyProperties.merge(
-                    Seq(
-                      extraProperties,
-                      LazyProperties.filterKeysNotIn(p.properties, forceProperties.keySet),
-                      forceProperties.toVector
-                    )
-                  )
-                )
-              )
+            val pWithProps =
+              withExtraAndForceProperties(p, hasExtraOrForceProps, forcePropKeys, forcePropVec)
+            val p0 = withDependencyManagement(pWithProps)
             (modVer, (s, p0))
         }
     )
@@ -1449,7 +1801,15 @@ object Resolution {
 
   private def finalDependencies0(dep: Dependency): Either[DependencyError, Seq[Dependency]] =
     if (dep.transitive) {
-      val deps = finalDependenciesCache.getOrElse(dep, finalDependenciesCache0.get(dep))
+      val cached0 = finalDependenciesCache0.get(dep)
+      val deps =
+        if (cached0 != null) cached0
+        else if (finalDependenciesCache.isEmpty) null
+        else
+          finalDependenciesCache.get(dep) match {
+            case Some(d) => d
+            case None    => null
+          }
 
       if (deps == null)
         projectCache0.get(dep.moduleVersionConstraint) match {
@@ -1528,18 +1888,19 @@ object Resolution {
   ): Dependency = {
     var dep0 = dep
     if (withRetainedVersions)
-      dep0 = dep0.copy(
-        versionConstraint = (if (loose) retainedVersionsLoose else retainedVersions)
-          .get(dep0.module)
-          .map(v => VersionConstraint0.fromVersion(v))
-          .getOrElse(dep0.versionConstraint)
-      )
+      (if (loose) retainedVersionsLoose else retainedVersions).get(dep0.module) match {
+        case Some(v) =>
+          val newVer = VersionConstraint0.fromVersion(v)
+          if (newVer != dep0.versionConstraint)
+            dep0 = dep0.copy(versionConstraint = newVer)
+        case None =>
+      }
     else if (withReconciledVersions)
-      dep0 = dep0.copy(
-        versionConstraint = reconciledVersions
-          .get(dep0.module)
-          .getOrElse(dep0.versionConstraint)
-      )
+      reconciledVersions.get(dep0.module) match {
+        case Some(newVer) if newVer != dep0.versionConstraint =>
+          dep0 = dep0.copy(versionConstraint = newVer)
+        case _ =>
+      }
     if (withFallbackConfig)
       dep0 = Resolution.fallbackConfigIfNecessary(
         dep0,
@@ -1608,14 +1969,19 @@ object Resolution {
     */
   lazy val transitiveDependenciesAndErrors
     : (Seq[(Dependency, DependencyError)], Seq[Dependency]) = {
-    val l = (dependencySet.minimizedSet -- conflicts)
-      .toVector
-      .map(dep => finalDependencies0(dep).left.map((dep, _)))
-    val errors = l.collect {
-      case Left(depAndError) => depAndError
+    val hasConflicts = conflicts.nonEmpty
+    val errorsB      = Vector.newBuilder[(Dependency, DependencyError)]
+    val depsB        = Vector.newBuilder[Dependency]
+    val it           = dependencySet.minimizedSet.iterator
+    while (it.hasNext) {
+      val dep = it.next()
+      if (!hasConflicts || !conflicts.contains(dep))
+        finalDependencies0(dep) match {
+          case Right(deps) => depsB ++= deps
+          case Left(err)   => errorsB += ((dep, err))
+        }
     }
-    val deps = l.flatMap(_.toSeq).flatten
-    (errors, deps)
+    (errorsB.result(), depsB.result())
   }
 
   def transitiveDependencies: Seq[Dependency] = transitiveDependenciesAndErrors._2
@@ -1644,9 +2010,11 @@ object Resolution {
         // adding the initial config too in case it's the "provided" config
         keepConfigs = bomProject.allConfigurations.getOrElse(bomConfig0, Set()) + bomConfig0
       } yield {
-        val retainedEntries = bomProject.overrides.filter {
-          (k, v) =>
-            v.config.isEmpty || keepConfigs.contains(v.config)
+        val retainedEntries = bomProject.overrides.filterByKeepVariant { variant =>
+          variant match {
+            case c: Variant.Configuration => keepConfigs.contains(c.configuration)
+            case _: Variant.Attributes    => false
+          }
         }
         withProperties(retainedEntries, new PropertiesWrapper(projectProperties(bomProject).toMap))
       }): _*
@@ -1754,18 +2122,43 @@ object Resolution {
   /** The modules we miss some info about.
     */
   lazy val missingFromCache: Set[ModuleVersionConstraint] = {
-    val boms = allBomModuleVersions
-      .map(_.moduleVersionConstraint)
-      .toSet
-    val modules = dependencies
-      .map(_.moduleVersionConstraint)
-    val nextModules = nextDependenciesAndConflicts._2
-      .map(_.moduleVersionConstraint)
+    val b = Set.newBuilder[ModuleVersionConstraint]
+    if (allBomModuleVersions.nonEmpty) {
+      val bomIt = allBomModuleVersions.iterator
+      while (bomIt.hasNext) {
+        val mv = bomIt.next().moduleVersionConstraint
+        if (!projectCache0.contains(mv) && !errorCache.contains(mv))
+          b += mv
+      }
+    }
 
-    Iterator(boms, modules, nextModules)
-      .flatten
-      .filterNot(mod => projectCache0.contains(mod) || errorCache.contains(mod))
-      .toSet
+    // Every (module, versionConstraint) in nextDependenciesAndConflicts._2 is present in
+    // nextDependenciesAndConflicts._3 (the reconciled map), which has one entry per unique module.
+    val reconciled = nextDependenciesAndConflicts._3
+    val recIt      = reconciled.iterator
+    while (recIt.hasNext) {
+      val mv = recIt.next()
+      if (!projectCache0.contains(mv) && !errorCache.contains(mv))
+        b += mv
+    }
+
+    // Every (module, versionConstraint) in dependencies is also present in dependencySet.minimizedSet.
+    // Skip entries already checked via `reconciled` above.
+    val depIt = dependencySet.minimizedSet.iterator
+    while (depIt.hasNext) {
+      val dep = depIt.next()
+      val alreadyChecked = reconciled.get(dep.module) match {
+        case Some(v) => v == dep.versionConstraint
+        case None    => false
+      }
+      if (!alreadyChecked) {
+        val mv = dep.moduleVersionConstraint
+        if (!projectCache0.contains(mv) && !errorCache.contains(mv))
+          b += mv
+      }
+    }
+
+    b.result()
   }
 
   /** Whether the resolution is done.
@@ -1773,9 +2166,15 @@ object Resolution {
   lazy val isDone: Boolean = {
     def isFixPoint = {
       val (nextConflicts, _, _) = nextDependenciesAndConflicts
+      val nextConflictsSet =
+        if (nextConflicts.isEmpty) Set.empty[Dependency]
+        else nextConflicts.toSet
+      val nextDeps =
+        if (nextConflictsSet.isEmpty) newDependencies
+        else newDependencies ++ nextConflictsSet
 
-      dependencies == (newDependencies ++ nextConflicts) &&
-      conflicts == nextConflicts.toSet
+      dependencies == nextDeps &&
+      conflicts == nextConflictsSet
     }
 
     missingFromCache.isEmpty && isFixPoint
@@ -1818,138 +2217,433 @@ object Resolution {
     * The versions of all the dependencies returned are erased (emptied).
     */
   lazy val remainingDependencies: Set[Dependency] = {
-    val rootDependencies0 = processedRootDependencies.map(_.clearVersion).toSet
+    val (updatedConflicts, updatedDeps, _) = nextDependenciesAndConflicts
 
-    @tailrec
-    def helper(
-      reverseDeps: Map[Dependency, Vector[Dependency]]
-    ): Map[Dependency, Vector[Dependency]] = {
+    val knownDeps = new java.util.HashSet[Dependency](
+      (updatedDeps.size + updatedConflicts.size) * 2
+    )
+    val uIt = updatedDeps.iterator
+    while (uIt.hasNext)
+      knownDeps.add(uIt.next().clearVersion)
+    val cIt = updatedConflicts.iterator
+    while (cIt.hasNext)
+      knownDeps.add(cIt.next().clearVersion)
 
-      val (toRemove, remaining) = reverseDeps
-        .partition(kv => kv._2.isEmpty && !rootDependencies0(kv._1))
+    val res = Set.newBuilder[Dependency]
+    val rIt = processedRootDependencies.iterator
+    while (rIt.hasNext)
+      res += rIt.next().clearVersion
 
-      if (toRemove.isEmpty)
-        reverseDeps
-      else
-        helper(
-          remaining
-            .view
-            .mapValues(broughtBy =>
-              broughtBy
-                .filter(x => remaining.contains(x) || rootDependencies0(x))
-            )
-            .iterator
-            .toMap
-        )
+    val seenDeps = new java.util.HashSet[Dependency](updatedDeps.size * 2)
+    val dIt      = updatedDeps.iterator
+    while (dIt.hasNext) {
+      val dep = dIt.next()
+      if (seenDeps.add(dep))
+        finalDependencies0(dep) match {
+          case Right(trDeps) =>
+            val tIt = trDeps.iterator
+            while (tIt.hasNext) {
+              val key = tIt.next().clearVersion
+              if (knownDeps.contains(key))
+                res += key
+            }
+          case Left(_) =>
+        }
     }
 
-    val filteredReverseDependencies = helper(reverseDependencies)
-
-    rootDependencies0 ++ filteredReverseDependencies.keys
+    res.result()
   }
 
   /** The final next dependency set, stripped of no more required ones.
     */
   lazy val newDependencies: Set[Dependency] = {
-    val remainingDependencies0 = remainingDependencies
+    val (_, updatedDeps, _) = nextDependenciesAndConflicts
+    if (updatedDeps.isEmpty) Set.empty
+    else {
+      val updatedSet = {
+        val b  = Set.newBuilder[Dependency]
+        val it = updatedDeps.iterator
+        while (it.hasNext)
+          b += it.next()
+        b.result()
+      }
 
-    nextDependenciesAndConflicts._2
-      .filter(dep => remainingDependencies0(dep.clearVersion))
-      .toSet
+      // Every dependency in `updatedDeps` came either from `processedRootDependencies` or from
+      // `finalDependencies0(d)` for some `d` in `dependencySet.minimizedSet -- conflicts`.
+      // If every such `d` is still present unchanged in `updatedSet`, then every element of
+      // `updatedSet` is guaranteed to remain required, avoiding a full `remainingDependencies` pass.
+      val hasConflicts = conflicts.nonEmpty
+      var allRetained  = true
+      val minIt        = dependencySet.minimizedSet.iterator
+      while (allRetained && minIt.hasNext) {
+        val d = minIt.next()
+        if ((!hasConflicts || !conflicts.contains(d)) && !updatedSet.contains(d))
+          allRetained = false
+      }
+
+      if (allRetained) updatedSet
+      else {
+        val brought = new java.util.HashSet[Dependency](updatedSet.size * 2)
+        val rIt     = processedRootDependencies.iterator
+        while (rIt.hasNext)
+          brought.add(rIt.next().clearVersion)
+
+        val uIt = updatedSet.iterator
+        while (uIt.hasNext)
+          finalDependencies0(uIt.next()) match {
+            case Right(trDeps) =>
+              val tIt = trDeps.iterator
+              while (tIt.hasNext)
+                brought.add(tIt.next().clearVersion)
+            case Left(_) =>
+          }
+
+        val b   = Set.newBuilder[Dependency]
+        val fIt = updatedSet.iterator
+        while (fIt.hasNext) {
+          val dep = fIt.next()
+          if (brought.contains(dep.clearVersion))
+            b += dep
+        }
+        b.result()
+      }
+    }
   }
 
   // Lazy val here was a performance issue
   private def nextNoMissingUnsafe: Resolution = {
     val (newConflicts, _, _) = nextDependenciesAndConflicts
+    val newConflictsSet =
+      if (newConflicts.isEmpty) Set.empty[Dependency]
+      else newConflicts.toSet
+    val nextDeps =
+      if (newConflictsSet.isEmpty) newDependencies
+      else newDependencies ++ newConflictsSet
+    val nextDepSet =
+      if (nextDeps == dependencySet.set) dependencySet
+      else dependencySet.setValues(nextDeps)
 
-    copyWithCache(
-      dependencySet = dependencySet.setValues(newDependencies ++ newConflicts),
-      conflicts = newConflicts.toSet
+    if (
+      (nextDepSet eq dependencySet) && newConflictsSet == conflicts && finalDependenciesCache0.isEmpty
     )
+      this
+    else
+      copyWithCache(
+        dependencySet = nextDepSet,
+        conflicts = newConflictsSet
+      )
   }
 
-  /** If no module info is missing, the next state of the resolution, which can be immediately
-    * calculated. Else, the current resolution.
-    */
   @tailrec
-  final def nextIfNoMissing: Resolution = {
+  private[core] final def nextIfNoMissingWithDone: (Resolution, Boolean) = {
     val missing = missingFromCache
 
     if (missing.isEmpty) {
       val next0 = nextNoMissingUnsafe
 
-      if (next0 == this)
-        this
+      if (next0.dependencySet == dependencySet && next0.conflicts == conflicts)
+        (next0, true)
       else
-        next0.nextIfNoMissing
+        next0.nextIfNoMissingWithDone
     }
     else
-      this
+      (this, false)
   }
+
+  /** If no module info is missing, the next state of the resolution, which can be immediately
+    * calculated. Else, the current resolution.
+    */
+  final def nextIfNoMissing: Resolution =
+    nextIfNoMissingWithDone._1
 
   /** Required modules for the dependency management of `project`.
     */
   def dependencyManagementRequirements0(
     project: Project
+  ): Set[ModuleVersionConstraint] =
+    dependencyManagementRequirementsWithLookup(
+      project,
+      k => projectCache0.get(k).map(_._2)
+    )
+
+  private def dependencyManagementRequirementsWithLookup(
+    project: Project,
+    projectLookup: ModuleVersionConstraint => Option[Project]
   ): Set[ModuleVersionConstraint] = {
 
     val needsParent =
       project.parent0.exists {
         par0 =>
-          val parentFound = projectCache0.contains(par0) || errorCache.contains(par0)
+          val parentFound = projectLookup(par0).isDefined || errorCache.contains(par0)
           !parentFound
       }
 
     if (needsParent)
       project.parent0.toSet
     else {
+      val hasDirectImportCandidate =
+        project.dependencies0.exists(vd => mightBeImport(vd._1, vd._2)) ||
+        project.dependencyManagement0.exists(vd => mightBeImport(vd._1, vd._2))
 
-      val parentProperties0 = LazyProperties.merge(
-        parents(project, k => projectCache0.get(k).map(_._2))
-          .map(_.properties)
-      )
+      if (!hasDirectImportCandidate && project.profiles.isEmpty)
+        Set.empty
+      else {
+        val parentProperties0 = LazyProperties.merge(
+          parents(project, projectLookup)
+            .map(_.properties)
+        )
 
-      // 1.1 (see above)
-      val approxProperties = LazyProperties.merge(parentProperties0, projectProperties(project))
+        val profiles =
+          if (project.profiles.isEmpty) Nil
+          else {
+            // 1.1 (see above)
+            val approxProperties =
+              LazyProperties.merge(parentProperties0, projectProperties(project))
+            profiles0(
+              project,
+              approxProperties.toMap,
+              osInfo,
+              jdkVersion0,
+              userActivations
+            )
+          }
 
-      val profiles = profiles0(
-        project,
-        approxProperties.toMap,
-        osInfo,
-        jdkVersion0,
-        userActivations
-      )
+        val hasProfileImportCandidate =
+          profiles.exists { p =>
+            p.dependencies.exists(cd => mightBeImportConfig(cd._1)) ||
+            p.dependencyManagement.exists(cd => mightBeImportConfig(cd._1))
+          }
 
-      val profileDependencies = profiles.flatMap(p => p.dependencies ++ p.dependencyManagement)
+        if (!hasDirectImportCandidate && !hasProfileImportCandidate)
+          Set.empty
+        else {
+          val profileProperties =
+            if (profiles.isEmpty) Nil
+            else LazyProperties.mergeLayerMaps(profiles.map(_.properties))
 
-      val profileProperties = LazyProperties.mergeLayerMaps(
-        profiles.map(_.properties)
-      )
+          val projectProps =
+            if (profileProperties.isEmpty) project.properties
+            else LazyProperties.merge(project.properties, profileProperties)
 
-      val project0 =
-        project.copy(
-          properties = LazyProperties.merge(project.properties, profileProperties)
-        ) // belongs to 1.5 & 1.6
+          val propertiesMap0 = LazyProperties.merge(
+            LazyProperties.merge(parentProperties0, projectProps),
+            staticProjectPropertiesLayer(project)
+          )
+          val propertiesWrapper0 = new PropertiesWrapper(propertiesMap0.toMap)
 
-      val propertiesMap0 = LazyProperties.merge(
-        LazyProperties.merge(parentProperties0, project0.properties),
-        staticProjectPropertiesLayer(project)
-      )
-      val propertiesWrapper0 = new PropertiesWrapper(propertiesMap0.toMap)
+          val b = Set.newBuilder[ModuleVersionConstraint]
+          def collectFrom(seq: Seq[(Variant, Dependency)]): Unit = {
+            val it = seq.iterator
+            while (it.hasNext) {
+              val vd = it.next()
+              if (mightBeImport(vd._1, vd._2)) {
+                val (v0, dep0) = withProperties(vd, propertiesWrapper0)
+                if (isImport(v0, dep0))
+                  b += dep0.moduleVersionConstraint
+              }
+            }
+          }
+          def collectFromConfigs(seq: Seq[(Configuration, Dependency)]): Unit = {
+            val it = seq.iterator
+            while (it.hasNext) {
+              val (c, d) = it.next()
+              if (mightBeImportConfig(c)) {
+                val (v0, dep0) = withProperties((Variant.Configuration(c), d), propertiesWrapper0)
+                if (isImport(v0, dep0))
+                  b += dep0.moduleVersionConstraint
+              }
+            }
+          }
 
-      val modules = withProperties0(
-        project0.dependencies0 ++
-          project0.dependencyManagement0 ++
-          profileDependencies.map { case (c, d) => (Variant.Configuration(c), d) },
-        propertiesWrapper0
-      ).collect {
-        case (v, dep) if isImport(v, dep) =>
-          dep.moduleVersionConstraint
+          collectFrom(project.dependencies0)
+          collectFrom(project.dependencyManagement0)
+          if (hasProfileImportCandidate) {
+            val pIt = profiles.iterator
+            while (pIt.hasNext) {
+              val p = pIt.next()
+              collectFromConfigs(p.dependencies)
+              collectFromConfigs(p.dependencyManagement)
+            }
+          }
+
+          b.result()
+        }
       }
-
-      modules.toSet
     }
   }
+
+  /** Discover additional missing dependency-management modules for pending projects whose parent
+    * chain is already fetched (in `projectCache0`, `pending`, or `errorCache`) — since imported
+    * BOMs never contribute properties — as well as property-free top-level imports of pending
+    * projects whose parent is still unfetched. This lets `ResolutionProcess` fetch them in the
+    * current round instead of waiting for parent BOMs to finish first.
+    */
+  private[core] def lookaheadDepMgmtMissing(
+    remainingSuccesses: Seq[(ModuleVersionConstraint, (ArtifactSource, Project))],
+    remainingModVers: Set[ModuleVersionConstraint]
+  ): Set[ModuleVersionConstraint] = {
+    val extra = Set.newBuilder[ModuleVersionConstraint]
+
+    def addIfMissing(mv: ModuleVersionConstraint): Unit =
+      if (
+        !projectCache0.contains(mv) &&
+        !errorCache.contains(mv) &&
+        !remainingModVers.contains(mv)
+      )
+        extra += mv
+
+    def collectLiteralImports(seq: Seq[(Variant, Dependency)]): Unit = {
+      val it = seq.iterator
+      while (it.hasNext) {
+        val (v, dep) = it.next()
+        if (isImport(v, dep) && !dep.module.hasProperties) {
+          val vStr = dep.versionConstraint.asString
+          if (vStr.nonEmpty && vStr.indexOf("${") < 0 && vStr == vStr.trim)
+            addIfMissing(dep.moduleVersionConstraint)
+        }
+      }
+    }
+
+    var pendingParentCandidates: mutable.ArrayBuffer[(Project, ModuleVersionConstraint)] = null
+    val scanIt = remainingSuccesses.iterator
+    while (scanIt.hasNext) {
+      val (_, (_, rawProj)) = scanIt.next()
+      rawProj.parent0 match {
+        case Some(par) if !projectCache0.contains(par) && !errorCache.contains(par) =>
+          val hasDirectImportCandidate =
+            rawProj.dependencies0.exists(vd => mightBeImport(vd._1, vd._2)) ||
+            rawProj.dependencyManagement0.exists(vd => mightBeImport(vd._1, vd._2))
+          if (remainingModVers.contains(par)) {
+            if (hasDirectImportCandidate || rawProj.profiles.nonEmpty) {
+              if (pendingParentCandidates == null)
+                pendingParentCandidates =
+                  new mutable.ArrayBuffer[(Project, ModuleVersionConstraint)](4)
+              pendingParentCandidates += ((rawProj, par))
+            }
+          }
+          else if (hasDirectImportCandidate) {
+            collectLiteralImports(rawProj.dependencies0)
+            collectLiteralImports(rawProj.dependencyManagement0)
+          }
+        case _ =>
+      }
+    }
+
+    if (pendingParentCandidates != null) {
+      val pendingMap = new java.util.HashMap[ModuleVersionConstraint, Project](
+        remainingSuccesses.size * 2
+      )
+      val sIt = remainingSuccesses.iterator
+      while (sIt.hasNext) {
+        val (k, (_, p)) = sIt.next()
+        pendingMap.put(k, p)
+      }
+
+      val hasExtraOrForceProps = extraProperties.nonEmpty || forceProperties.nonEmpty
+      val forcePropKeys =
+        if (forceProperties.nonEmpty) forceProperties.keySet else Set.empty[String]
+      val forcePropVec = if (forceProperties.nonEmpty) forceProperties.toVector else Vector.empty
+
+      val effectiveCache = new java.util.HashMap[ModuleVersionConstraint, Option[Project]]()
+      val visiting       = new java.util.HashSet[ModuleVersionConstraint]()
+
+      def effectiveProject(k: ModuleVersionConstraint): Option[Project] =
+        projectCache0.get(k) match {
+          case Some((_, p)) => Some(p)
+          case None =>
+            val cached = effectiveCache.get(k)
+            if (cached != null) cached
+            else {
+              val raw = pendingMap.get(k)
+              if (raw == null || !visiting.add(k)) None
+              else {
+                val resOpt: Option[Project] = raw.parent0 match {
+                  case Some(par) if !errorCache.contains(par) && effectiveProject(par).isEmpty =>
+                    None
+                  case _ =>
+                    val pWithProps = withExtraAndForceProperties(
+                      raw,
+                      hasExtraOrForceProps,
+                      forcePropKeys,
+                      forcePropVec
+                    )
+                    val parentProps0 = LazyProperties.merge(
+                      parents(pWithProps, effectiveProject).map(_.properties)
+                    )
+                    val profiles =
+                      if (pWithProps.profiles.isEmpty) Nil
+                      else {
+                        val approxProperties =
+                          LazyProperties.merge(parentProps0, projectProperties(pWithProps))
+                        profiles0(
+                          pWithProps,
+                          approxProperties.toMap,
+                          osInfo,
+                          jdkVersion0,
+                          userActivations
+                        )
+                      }
+                    val profileProperties =
+                      if (profiles.isEmpty) Nil
+                      else LazyProperties.mergeLayerMaps(profiles.map(_.properties))
+                    val ownProps =
+                      if (profileProperties.isEmpty) pWithProps.properties
+                      else LazyProperties.merge(pWithProps.properties, profileProperties)
+                    val retainedParentProps =
+                      pWithProps.parent0.flatMap(effectiveProject).map(_.properties)
+                    val effectiveProps = retainedParentProps match {
+                      case None     => ownProps
+                      case Some(pp) => LazyProperties.merge(pp, ownProps)
+                    }
+                    Some(pWithProps.copy(properties = effectiveProps))
+                }
+                visiting.remove(k)
+                effectiveCache.put(k, resOpt)
+                resOpt
+              }
+            }
+        }
+
+      var idx = 0
+      while (idx < pendingParentCandidates.length) {
+        val (rawProj, par) = pendingParentCandidates(idx)
+        if (effectiveProject(par).isDefined) {
+          val pWithProps = withExtraAndForceProperties(
+            rawProj,
+            hasExtraOrForceProps,
+            forcePropKeys,
+            forcePropVec
+          )
+          val reqs = dependencyManagementRequirementsWithLookup(pWithProps, effectiveProject)
+          val rIt  = reqs.iterator
+          while (rIt.hasNext)
+            addIfMissing(rIt.next())
+        }
+        else {
+          collectLiteralImports(rawProj.dependencies0)
+          collectLiteralImports(rawProj.dependencyManagement0)
+        }
+        idx += 1
+      }
+    }
+
+    extra.result()
+  }
+
+  private def mightBeImportConfig(config: Configuration): Boolean =
+    config == Configuration.`import` || config.value.indexOf("${") >= 0
+
+  private def mightBeImport(variant: Variant, dep: Dependency): Boolean =
+    variant match {
+      case v: Variant.Configuration =>
+        mightBeImportConfig(v.configuration)
+      case _: Variant.Attributes =>
+        dep.variantSelector match {
+          case _: VariantSelector.ConfigurationBased => false
+          case attr: VariantSelector.AttributesBased =>
+            attr.equivalentConfiguration.exists(_ == Configuration.`import`)
+        }
+    }
 
   private def isImport(variant: Variant, dep: Dependency): Boolean =
     variant match {
@@ -1979,24 +2673,37 @@ object Resolution {
     * modules should be added to the cache, and `dependencyManagementMissing0` checked again for new
     * missing modules.
     */
-  def dependencyManagementMissing0(project: Project): Set[ModuleVersionConstraint] = {
+  def dependencyManagementMissing0(project: Project): Set[ModuleVersionConstraint] =
+    dependencyManagementMissingWithCache(project, null)
+
+  private[core] def dependencyManagementMissingWithCache(
+    project: Project,
+    knownComplete: mutable.HashSet[ModuleVersionConstraint]
+  ): Set[ModuleVersionConstraint] = {
+    val selfKey = (project.module, VersionConstraint0.fromVersion(project.version0))
+    var hitSelf = false
 
     @tailrec
     def helper(
       toCheck: Set[ModuleVersionConstraint],
       done: Set[ModuleVersionConstraint],
       missing: Set[ModuleVersionConstraint]
-    ): Set[ModuleVersionConstraint] =
+    ): (Set[ModuleVersionConstraint], Set[ModuleVersionConstraint]) =
       if (toCheck.isEmpty)
-        missing
+        (missing, done)
       else if (toCheck.exists(done))
         helper(toCheck -- done, done, missing)
       else if (toCheck.exists(missing))
         helper(toCheck -- missing, done, missing)
+      else if (knownComplete != null && toCheck.exists(knownComplete.contains))
+        helper(toCheck.filterNot(knownComplete.contains), done, missing)
       else if (toCheck.exists(projectCache0.contains)) {
         val (checking, remaining) = toCheck.partition(projectCache0.contains)
-        val directRequirements = checking
-          .flatMap(mod => dependencyManagementRequirements0(projectCache0(mod)._2))
+        val directRequirements = checking.flatMap { mod =>
+          val reqs = dependencyManagementRequirements0(projectCache0(mod)._2)
+          if (!hitSelf && reqs.contains(selfKey)) hitSelf = true
+          reqs
+        }
 
         helper(remaining ++ directRequirements, done ++ checking, missing)
       }
@@ -2007,11 +2714,22 @@ object Resolution {
       else
         helper(Set.empty, done, missing ++ toCheck)
 
-    helper(
+    val (missing, done) = helper(
       dependencyManagementRequirements0(project),
-      Set((project.module, VersionConstraint0.fromVersion(project.version0))),
+      Set(selfKey),
       Set.empty
     )
+
+    if (knownComplete != null && missing.isEmpty && !hitSelf) {
+      val it = done.iterator
+      while (it.hasNext) {
+        val k = it.next()
+        if (k != selfKey && projectCache0.contains(k))
+          knownComplete += k
+      }
+    }
+
+    missing
   }
 
   @deprecated("Use dependencyManagementMissing0 instead", "2.1.25")
@@ -2061,77 +2779,109 @@ object Resolution {
 
     // A bit fragile, but seems to work
 
-    val parentProperties0 = LazyProperties.merge(
+    lazy val parentProperties0 = LazyProperties.merge(
       parents(project, k => projectCache0.get(k).map(_._2))
         .map(_.properties)
     )
 
-    // 1.1 (see above)
-    val approxProperties = LazyProperties.merge(parentProperties0, projectProperties(project))
-
-    val profiles = profiles0(
-      project,
-      approxProperties.toMap,
-      osInfo,
-      jdkVersion0,
-      userActivations
-    )
+    val profiles =
+      if (project.profiles.isEmpty) Nil
+      else {
+        // 1.1 (see above)
+        val approxProperties = LazyProperties.merge(parentProperties0, projectProperties(project))
+        profiles0(
+          project,
+          approxProperties.toMap,
+          osInfo,
+          jdkVersion0,
+          userActivations
+        )
+      }
 
     // 1.2 made from Pom.scala (TODO look at the very details?)
 
     // 1.3 & 1.4 (if only vaguely so)
-    val profileProperties = LazyProperties.mergeLayerMaps(
-      profiles.map(_.properties)
-    )
+    val profileProperties =
+      if (profiles.isEmpty) Nil
+      else
+        LazyProperties.mergeLayerMaps(
+          profiles.map(_.properties)
+        )
 
     val project0 =
-      project.copy(
-        properties = LazyProperties.merge(project.properties, profileProperties)
-      ) // belongs to 1.5 & 1.6
+      if (profileProperties.isEmpty) project
+      else
+        project.copy(
+          properties = LazyProperties.merge(project.properties, profileProperties)
+        ) // belongs to 1.5 & 1.6
 
-    val propertiesMap0 = LazyProperties.merge(
-      LazyProperties.merge(parentProperties0, project0.properties),
-      staticProjectPropertiesLayer(project)
-    )
-    val propertiesWrapper0 = new PropertiesWrapper(propertiesMap0.toMap)
+    lazy val propertiesWrapper0 = {
+      val propertiesMap0 = LazyProperties.merge(
+        LazyProperties.merge(parentProperties0, project0.properties),
+        staticProjectPropertiesLayer(project)
+      )
+      new PropertiesWrapper(propertiesMap0.toMap)
+    }
 
     val (importDeps, standardDeps) = {
+      val dependencies0 =
+        if (profiles.isEmpty) project0.dependencies0
+        else
+          addDependencies(
+            project0.dependencies0 +:
+              profiles.map(_.dependencies.map { case (c, d) => (Variant.Configuration(c), d) })
+          )
 
-      val dependencies0 = addDependencies(
-        project0.dependencies0 +:
-          profiles.map(_.dependencies.map { case (c, d) => (Variant.Configuration(c), d) })
-      )
-      val (importDeps0, standardDeps0) = dependencies0
-        .map { dep =>
-          val (v0, dep0) = withProperties(dep, propertiesWrapper0)
-          if (isImport(v0, dep0))
-            (dep0 :: Nil, Nil)
+      if (!dependencies0.exists(vd => mightBeImport(vd._1, vd._2)))
+        (Nil, dependencies0)
+      else {
+        val importBuf   = mutable.ListBuffer.empty[Dependency]
+        val standardBuf = mutable.ListBuffer.empty[(Variant, Dependency)]
+        val it          = dependencies0.iterator
+        while (it.hasNext) {
+          val dep = it.next()
+          if (mightBeImport(dep._1, dep._2)) {
+            val (v0, dep0) = withProperties(dep, propertiesWrapper0)
+            if (isImport(v0, dep0))
+              importBuf += dep0
+            else
+              standardBuf += dep // not dep0 (properties will be substituted later)
+          }
           else
-            (Nil, dep :: Nil) // not dep0 (properties with be substituted later)
+            standardBuf += dep
         }
-        .unzip
-
-      (importDeps0.flatten, standardDeps0.flatten)
+        (importBuf.toList, standardBuf.toList)
+      }
     }
 
     val importDepsMgmt = {
-
-      val dependenciesMgmt0 = addDependencies(
-        project0.dependencyManagement0 +:
-          profiles.map { profile =>
-            profile.dependencyManagement.map {
-              case (c, d) =>
-                (Variant.Configuration(c), d)
-            }
-          }
-      )
-
-      dependenciesMgmt0.flatMap { dep =>
-        val (conf0, dep0) = withProperties(dep, propertiesWrapper0)
-        if (isImport(conf0, dep0))
-          dep0 :: Nil
+      val dependenciesMgmt0 =
+        if (profiles.isEmpty) project0.dependencyManagement0
         else
-          Nil
+          addDependencies(
+            project0.dependencyManagement0 +:
+              profiles.map { profile =>
+                profile.dependencyManagement.map {
+                  case (c, d) =>
+                    (Variant.Configuration(c), d)
+                }
+              }
+          )
+
+      if (!dependenciesMgmt0.exists(vd => mightBeImport(vd._1, vd._2)))
+        Nil
+      else {
+        val importBuf = mutable.ListBuffer.empty[Dependency]
+        val it        = dependenciesMgmt0.iterator
+        while (it.hasNext) {
+          val dep = it.next()
+          if (mightBeImport(dep._1, dep._2)) {
+            val (conf0, dep0) = withProperties(dep, propertiesWrapper0)
+            if (isImport(conf0, dep0))
+              importBuf += dep0
+          }
+        }
+        importBuf.toList
       }
     }
 
@@ -2152,30 +2902,35 @@ object Resolution {
         (projectCache0((mod, ver))._2, endorseStrictVersions)
     }
 
-    val depMgmtInputs =
-      (
-        project0
-          .dependencyManagement0
-          .filter {
-            case (variant, dep) =>
-              !isImport(variant, dep)
-          }
-          .map {
-            case (variant, dep) =>
+    val depMgmtInputs = {
+      val ownInput =
+        if (project0.dependencyManagement0.isEmpty) Nil
+        else {
+          val b  = mutable.ListBuffer.empty[(Configuration, Dependency)]
+          val it = project0.dependencyManagement0.iterator
+          while (it.hasNext) {
+            val (variant, dep) = it.next()
+            if (!isImport(variant, dep)) {
               val config = variant match {
                 case c: Variant.Configuration =>
                   c.configuration
                 case attr: Variant.Attributes =>
                   project0.depMgmtEquivalentConfigurations.getOrElse(attr, Configuration.empty)
               }
-              config -> dep
-          } +:
+              b += (config -> dep)
+            }
+          }
+          b.toList
+        }
+      val profileInputs =
+        if (profiles.isEmpty) Nil
+        else
           profiles.map { profile =>
             profile
               .dependencyManagement
               .filter(_._1 != Configuration.`import`)
           }
-      )
+      (ownInput +: profileInputs)
         .filter(_.nonEmpty)
         .map { input =>
           Overrides(
@@ -2186,6 +2941,7 @@ object Resolution {
             )
           )
         }
+    }
 
     val depMgmt = Overrides.add(
       // our dep management
@@ -2204,6 +2960,10 @@ object Resolution {
         }: _*
     )
 
+    val parentDependencies =
+      if (retainedParentProjects.isEmpty) Nil
+      else retainedParentProjects.flatMap(_.dependencies0)
+
     project0
       .copy(
         // Module.hasProperties is a cached lazy val on an interned instance, so this
@@ -2216,20 +2976,26 @@ object Resolution {
             else project0.module.copy(name = name0)
           }
           else project0.module,
-        packagingOpt = project0.packagingOpt.map(_.map(propertiesWrapper0.substitution)),
-        version0 = Version0(propertiesWrapper0.substitution.apply(project0.version0.asString)),
+        packagingOpt = project0.packagingOpt match {
+          case Some(p) if p.value.indexOf("${") >= 0 =>
+            Some(p.map(propertiesWrapper0.substitution))
+          case other => other
+        },
+        version0 =
+          if (project0.version0.asString.indexOf("${") >= 0)
+            Version0(propertiesWrapper0.substitution.apply(project0.version0.asString))
+          else project0.version0,
         dependencies0 =
-          standardDeps ++
-            project0.parent0 // belongs to 1.5 & 1.6
-              .filter(projectCache0.contains)
-              .toSeq
-              .flatMap(projectCache0(_)._2.dependencies0),
+          if (parentDependencies.isEmpty) standardDeps
+          else standardDeps ++ parentDependencies,
         dependencyManagement0 = Nil,
         overrides = depMgmt,
         properties =
-          LazyProperties.merge(
-            retainedParentProjects.map(_.properties) :+ project0.properties
-          )
+          if (retainedParentProjects.isEmpty) project0.properties
+          else
+            LazyProperties.merge(
+              retainedParentProjects.map(_.properties) :+ project0.properties
+            )
       )
   }
 
@@ -2299,61 +3065,90 @@ object Resolution {
     keepOverrides: Boolean,
     keepReconciledVersions: Boolean
   ): Seq[Dependency] = {
-
-    def helper(deps: List[Dependency], done: DependencySet): LazyList[Dependency] =
-      deps match {
-        case Nil => LazyList.empty
-        case h :: t =>
-          val h0 = if (keepOverrides) h else h.clearOverrides
-          if (done.covers(h0))
-            helper(t, done)
-          else {
-            lazy val done0 = done.add(h0)
-            val todo = dependenciesOf0(
-              h,
-              withRetainedVersions = false,
-              withReconciledVersions = true,
-              withFallbackConfig = true
-            )
-              .toOption
-              .getOrElse(Nil)
-              // filtering with done0 rather than done for some cycles (dependencies having themselves as dependency)
-              .filter(!done0.covers(_))
-            val t0 =
-              if (todo.isEmpty) t
-              else t ::: todo.toList
-            h0 #:: helper(t0, done0)
-          }
-      }
-
     val (_, updatedRootDependencies, _) = merge0(
       processedRootDependencies,
       forceVersions0,
       reconciliation0,
       preserveOrder = true
     )
-    val rootDeps = updatedRootDependencies
-      .map(withDefaultConfig(_, defaultConfiguration))
-      .map(dep =>
+
+    val queue  = new java.util.ArrayDeque[Dependency](updatedRootDependencies.size)
+    val rootIt = updatedRootDependencies.iterator
+    while (rootIt.hasNext) {
+      val dep0 = withDefaultConfig(rootIt.next(), defaultConfiguration)
+      queue.addLast(
         updated(
-          dep,
+          dep0,
           withRetainedVersions = false,
           withReconciledVersions = true,
-          withFallbackConfig = true
-        )
-      )
-      .toList
-
-    helper(rootDeps, DependencySet.empty)
-      .map { dep =>
-        updated(
-          dep,
-          withRetainedVersions = !keepReconciledVersions,
-          withReconciledVersions = keepReconciledVersions,
           withFallbackConfig = false
         )
+      )
+    }
+
+    val seenRaw             = new java.util.HashSet[Dependency]
+    var done                = DependencySet.empty
+    val res                 = Vector.newBuilder[Dependency]
+    val emptyConfigSelector = VariantSelector.ConfigurationBased(Configuration.empty)
+
+    while (!queue.isEmpty) {
+      val rawH  = queue.pollFirst()
+      val rawH0 = if (keepOverrides) rawH else rawH.clearOverrides
+      if (seenRaw.add(rawH0)) {
+        val h0 = Resolution.fallbackConfigIfNecessary(
+          rawH0,
+          configsOf(rawH0),
+          defaultConfiguration,
+          defaultVariantAttributes
+        )
+        if (!done.covers(h0)) {
+          done = done.add(h0)
+          res += updated(
+            h0,
+            withRetainedVersions = !keepReconciledVersions,
+            withReconciledVersions = keepReconciledVersions,
+            withFallbackConfig = false
+          )
+
+          // Query finalDependencies0 with rawH (before fallback config resolution) when possible
+          // so we hit finalDependenciesCache populated during resolution, avoiding recomputation.
+          val lookupDep =
+            if (
+              h0.variantSelector == rawH0.variantSelector ||
+              (h0.variantSelector != emptyConfigSelector &&
+              (finalDependenciesCache.contains(rawH) || finalDependenciesCache0.containsKey(rawH)))
+            )
+              rawH
+            else {
+              val h = if (keepOverrides) h0 else rawH.copy(variantSelector = h0.variantSelector)
+              if (
+                h0.variantSelector == emptyConfigSelector ||
+                finalDependenciesCache.contains(h)
+              )
+                h
+              else
+                rawH
+            }
+
+          finalDependencies0(lookupDep) match {
+            case Right(children) if children.nonEmpty =>
+              val childIt = children.iterator
+              while (childIt.hasNext)
+                queue.addLast(
+                  updated(
+                    childIt.next(),
+                    withRetainedVersions = false,
+                    withReconciledVersions = true,
+                    withFallbackConfig = false
+                  )
+                )
+            case _ =>
+          }
+        }
       }
-      .toVector
+    }
+
+    res.result()
   }
 
   def orderedDependencies: Seq[Dependency] =

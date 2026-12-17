@@ -188,29 +188,41 @@ object Repository {
   type Fetch[F[_]] = Artifact => EitherT[F, String, String]
 
   implicit class ArtifactExtensions(val underlying: Artifact) extends AnyVal {
-    def withDefaultChecksums: Artifact =
-      underlying.copy(
-        checksumUrls = underlying.checksumUrls ++ Seq(
-          "MD5"     -> (underlying.url + ".md5"),
-          "SHA-1"   -> (underlying.url + ".sha1"),
-          "SHA-256" -> (underlying.url + ".sha256")
-        )
+    def withDefaultChecksums: Artifact = {
+      val url = underlying.url
+      val checksums =
+        if (underlying.checksumUrls.isEmpty)
+          Map(
+            "MD5"     -> (url + ".md5"),
+            "SHA-1"   -> (url + ".sha1"),
+            "SHA-256" -> (url + ".sha256")
+          )
+        else
+          underlying.checksumUrls
+            .updated("MD5", url + ".md5")
+            .updated("SHA-1", url + ".sha1")
+            .updated("SHA-256", url + ".sha256")
+      underlying.copy(checksumUrls = checksums)
+    }
+    def withDefaultSignature: Artifact = {
+      val sigUrl = underlying.url + ".asc"
+      val sigArtifact = Artifact(
+        sigUrl,
+        Map(
+          "MD5"     -> (sigUrl + ".md5"),
+          "SHA-1"   -> (sigUrl + ".sha1"),
+          "SHA-256" -> (sigUrl + ".sha256")
+        ),
+        Map.empty,
+        changing = underlying.changing,
+        optional = true,
+        authentication = underlying.authentication
       )
-    def withDefaultSignature: Artifact =
-      underlying.copy(
-        extra = underlying.extra ++ Seq(
-          "sig" ->
-            Artifact(
-              underlying.url + ".asc",
-              Map.empty,
-              Map.empty,
-              changing = underlying.changing,
-              optional = true,
-              authentication = underlying.authentication
-            )
-              .withDefaultChecksums
-        )
-      )
+      val extra =
+        if (underlying.extra.isEmpty) Map("sig" -> sigArtifact)
+        else underlying.extra.updated("sig", sigArtifact)
+      underlying.copy(extra = extra)
+    }
   }
 
   trait Complete[F[_]] {

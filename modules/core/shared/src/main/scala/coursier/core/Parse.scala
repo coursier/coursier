@@ -104,16 +104,32 @@ object Parse {
     "^" + noPar + quote("(") + noPar + quote(")") + "$"
   }.r
 
+  private val defaultCompileFallback: Option[(Configuration, Configuration)] =
+    Some((Configuration.default, Configuration.compile))
+  private val defaultRuntimeFallback: Option[(Configuration, Configuration)] =
+    Some((Configuration.default, Configuration.runtime))
+
   // TODO Make that a method of Configuration?
   def withFallbackConfig(config: Configuration): Option[(Configuration, Configuration)] =
-    Parse.fallbackConfigRegex.findAllMatchIn(config.value).toSeq match {
-      case Seq(m) =>
-        assert(m.groupCount == 2)
-        val main     = Configuration(config.value.substring(m.start(1), m.end(1)))
-        val fallback = Configuration(config.value.substring(m.start(2), m.end(2)))
-        Some((main, fallback))
-      case _ =>
+    if (config == Configuration.defaultRuntime)
+      defaultRuntimeFallback
+    else if (config == Configuration.defaultCompile)
+      defaultCompileFallback
+    else {
+      val s   = config.value
+      val len = s.length
+      if (len < 2 || s.charAt(len - 1) != ')')
         None
+      else {
+        val openIdx = s.indexOf('(')
+        if (openIdx < 0 || s.indexOf('(', openIdx + 1) >= 0 || s.indexOf(')') != len - 1)
+          None
+        else {
+          val main     = Configuration(s.substring(0, openIdx))
+          val fallback = Configuration(s.substring(openIdx + 1, len - 1))
+          Some((main, fallback))
+        }
+      }
     }
 
 }

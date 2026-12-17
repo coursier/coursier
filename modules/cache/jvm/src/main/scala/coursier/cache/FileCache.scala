@@ -91,6 +91,9 @@ import scala.util.control.NonFatal
 
   private def S = sync
 
+  private lazy val canonicalLocationPrefix: String =
+    location.getCanonicalPath.stripSuffix(File.separator) + File.separator
+
   /** Binary compatibility stub, not meant to be called from source
     *
     * The default of `copy`'s implicit parameter list, as coursier 2.1.25 compiled it: code built
@@ -289,7 +292,7 @@ import scala.util.control.NonFatal
               case Some(sum) =>
                 val calculatedSum: BigInteger =
                   FileCache.persistedDigest(
-                    location,
+                    canonicalLocationPrefix,
                     sumType,
                     localFile0,
                     retry0
@@ -430,7 +433,7 @@ import scala.util.control.NonFatal
         val badFile         = localFile(artifact.url, artifact.authentication.flatMap(_.userOpt))
         val badChecksumFile = new File(err.sumFile)
         val foundBadFileInCache = {
-          val location0 = location.getCanonicalPath.stripSuffix(File.separator) + File.separator
+          val location0 = canonicalLocationPrefix
           badFile.getCanonicalPath.startsWith(location0) &&
           badChecksumFile.getCanonicalPath.startsWith(location0)
         }
@@ -547,7 +550,7 @@ import scala.util.control.NonFatal
           artifact.url,
           archiveIntegrityCheck,
           expectedChecksum,
-          (f, sumType) => FileCache.persistedDigest(location, sumType, f, retry0),
+          (f, sumType) => FileCache.persistedDigest(canonicalLocationPrefix, sumType, f, retry0),
           download.run
         )
       )
@@ -732,7 +735,15 @@ object FileCache extends FileCachePlatformCompanion {
   }
 
   private[coursier] def auxiliaryFile(file: File, key: String): File = {
-    val key0 = key.toLowerCase(Locale.ROOT).filter(_ != '-')
+    val key0 = key match {
+      case "SHA-1.computed"   => "sha1.computed"
+      case "MD5.computed"     => "md5.computed"
+      case "SHA-256.computed" => "sha256.computed"
+      case "SHA-1"            => "sha1"
+      case "MD5"              => "md5"
+      case "SHA-256"          => "sha256"
+      case _                  => key.toLowerCase(Locale.ROOT).filter(_ != '-')
+    }
     new File(file.getParentFile, s"${auxiliaryFilePrefix(file)}$key0")
   }
 
@@ -742,16 +753,14 @@ object FileCache extends FileCachePlatformCompanion {
 
   /* Store computed cache in a file so we don't have to recompute them over and over. */
   private def persistedDigest(
-    location: File,
+    locationCanonicalPrefix: String,
     sumType: String,
     localFile: File,
     retry: Retry
   ): BigInteger = {
     // only store computed files within coursier cache folder
-    val isInCache: Boolean = {
-      val location0 = location.getCanonicalPath.stripSuffix(File.separator) + File.separator
-      localFile.getCanonicalPath.startsWith(location0)
-    }
+    val isInCache: Boolean =
+      localFile.getCanonicalPath.startsWith(locationCanonicalPrefix)
 
     val digested: Array[Byte] =
       if (!isInCache)
