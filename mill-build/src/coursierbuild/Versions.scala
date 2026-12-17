@@ -18,7 +18,7 @@ object Versions {
 
   def sbtCoursier  = "2.1.13"
   def graalVmJvmId = "liberica-nik:25.0.5.1"
-  def scalaCli     = "1.19.0"
+  def scalaCli     = "1.20.0"
   def csDocker     = "2.1.27"
   def csQemu       = "9.2.1-1"
 }
