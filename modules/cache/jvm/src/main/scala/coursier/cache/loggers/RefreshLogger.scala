@@ -35,6 +35,11 @@ object RefreshLogger {
       new FallbackRefreshDisplay(quiet = quiet)
     else if (quiet)
       FileTypeRefreshDisplay.create()
+    else if (
+      FancyProgressBar.supported(sys.env) &&
+      java.nio.charset.Charset.defaultCharset() == java.nio.charset.StandardCharsets.UTF_8
+    )
+      new FancyProgressBar
     else
       ProgressBarRefreshDisplay.create()
 
