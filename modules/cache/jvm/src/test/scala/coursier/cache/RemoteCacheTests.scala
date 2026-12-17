@@ -11,7 +11,7 @@ import scala.concurrent.duration.Duration
 import io.undertow.Undertow
 import utest._
 
-import coursier.{Fetch, Resolve}
+import coursier.{Artifacts, Fetch, Resolve}
 import coursier.cache.TestUtil._
 import coursier.cache.server.{CacheServer, UrlFilter}
 import coursier.maven.MavenRepository
@@ -140,13 +140,47 @@ object RemoteCacheTests extends TestSuite {
           val artifact = Artifact(s"$upstreamUrl/other.txt")
 
           val offline = get(remoteCache.copy(cachePolicies = Seq(CachePolicy.LocalOnly)), artifact)
-          // errors come back from the server as download errors, with the original type in the message
-          assert(offline.left.exists(_.describe.contains("not found")))
+          // like FileCache, the server reports files missing from the cache as not found
+          val offlineIsNotInCache = offline match {
+            case Left(_: ArtifactError.NotFound) => true
+            case _                               => false
+          }
+          assert(offlineIsNotInCache)
           assert(upstreamRequests(log, "/other.txt") == 0)
 
           val online = get(remoteCache, artifact)
           assert(online.isRight)
           assert(upstreamRequests(log, "/other.txt") > 0)
+        }
+      }
+    }
+
+    test("not found errors keep their type") {
+      withUpstream { (upstreamUrl, _) =>
+        withRemoteCache { (_, remoteCache) =>
+          val res = get(remoteCache, Artifact(s"$upstreamUrl/missing.jar"))
+          val isNotFound = res match {
+            case Left(_: ArtifactError.NotFound) => true
+            case _                               => false
+          }
+          assert(isNotFound)
+        }
+      }
+    }
+
+    test("missing optional artifacts are skipped") {
+      // like the sources JARs of dependencies that have none
+      withUpstream { (upstreamUrl, _) =>
+        withRemoteCache { (cacheDir, remoteCache) =>
+          val existing = Artifact(s"$upstreamUrl/other.txt")
+          val missing  = Artifact(s"$upstreamUrl/missing-sources.jar").copy(optional = true)
+          val res = Artifacts.fetchArtifacts(Seq(existing, missing), remoteCache)
+            .unsafeRun(wrapExceptions = true)(remoteCache.ec)
+          val files = res.map { case (a, f) => (a.url, f.map(os.Path(_).subRelativeTo(cacheDir))) }
+          assert(files.length == 2)
+          assert(files.head._1 == existing.url)
+          assert(files.head._2.exists(_.last == "other.txt"))
+          assert(files(1) == (missing.url, None))
         }
       }
     }
