@@ -1,5 +1,6 @@
 package coursier.cache
 
+import java.io.InputStream
 import java.net._
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -726,11 +727,48 @@ object CacheUrl {
         None
     }
 
+  /** The largest body [[closeConn]] reads to its end, so that the connection can be reused */
+  private val maxDrainedBodyLength = 64 * 1024
+
+  /** Reads what is left of `is`, stopping past `maxBytes` */
+  private def drain(is: InputStream, maxBytes: Int): Unit = {
+    val buf  = new Array[Byte](8192)
+    var left = maxBytes
+    var n    = 0
+    while (n >= 0 && left >= 0) {
+      n = is.read(buf, 0, math.min(buf.length, left + 1))
+      if (n > 0)
+        left -= n
+    }
+  }
+
   private[coursier] def closeConn(conn: URLConnection): Unit = {
-    Try(conn.getInputStream).toOption.filter(_ != null).foreach(_.close())
+    // A response we're not going to read the body of - a 404 from a repository that doesn't have
+    // what we asked for, above all, or a redirection - still comes with a small one. Closing it
+    // unread only lets HttpURLConnection reuse the connection if it can skip what is left without
+    // blocking, which for a chunked body over TLS (what Maven Central sends along a 404) it
+    // practically never can: it closes the connection instead, and the next request to that host
+    // pays for a new TCP and TLS handshake. So such bodies are read to their end, if they're small
+    // enough.
+    // The body of a successful response is left alone: either it was read already, or we're giving
+    // up on it midway (because of a read timeout, say), and it can be as large as an artifact. So is
+    // the one of a 5xx: the server is in trouble, so it may well be slow to send it, and we're going
+    // to pause before asking it anything again anyway.
+    val drainBody = conn match {
+      case conn0: HttpURLConnection =>
+        Try(conn0.getResponseCode).toOption.exists(code => code >= 300 && code < 500)
+      case _ =>
+        false
+    }
+    def close(is: InputStream): Unit = {
+      if (drainBody)
+        Try(drain(is, maxDrainedBodyLength))
+      is.close()
+    }
+    Try(conn.getInputStream).toOption.filter(_ != null).foreach(close)
     conn match {
       case conn0: HttpURLConnection =>
-        Try(conn0.getErrorStream).toOption.filter(_ != null).foreach(_.close())
+        Try(conn0.getErrorStream).toOption.filter(_ != null).foreach(close)
         conn0.disconnect()
       case _ =>
     }
