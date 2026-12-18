@@ -250,7 +250,8 @@ object CacheDefaults {
       CacheEnv.credentials.read(),
       CacheEnv.scalaCliConfig.read(),
       CacheEnv.configDir.read()
-    )
+    ) ++
+      CacheEnv.githubTokenCredentials(name => Option(System.getenv(name)))
 
   def credentialsFromConfig(configPath: Path): Seq[Credentials] =
     CacheEnv.credentialsFromConfig(configPath)

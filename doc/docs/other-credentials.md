@@ -35,6 +35,13 @@ The second one only matches a specific HTTP Basic auth realm.
 Inline credentials are only sent over HTTPS, unless `host` starts with `http://`
 (see [Plain HTTP repositories](#plain-http-repositories)).
 
+Options can follow `host` and the optional realm, in brackets, separated by commas:
+```text
+artifacts.foo.com(the realm)[https-only=false,transparent=true] alex:my-pass
+```
+They're the same as the [optional properties](#format) of property files (`auto`,
+`https-only`, `pass-on-redirect`, `transparent`), and accept `true` or `false`.
+
 Space characters at the beginning of each line are ignored. Empty lines
 are ignored too.
 
@@ -96,6 +103,7 @@ The following optional properties can also be set per prefix:
 | `prefix.https-only` | `true` (`false` up to coursier 2.1.26) | Only send credentials over HTTPS connections (ignored if `prefix.host` has a scheme, see [Plain HTTP repositories](#plain-http-repositories)) |
 | `prefix.auto` | `true` | Automatically match based on the host name (used during redirections) |
 | `prefix.pass-on-redirect` | `false` | Forward credentials when the server issues an HTTP redirect |
+| `prefix.transparent` | `false` | Cache the files downloaded with these credentials as if there were none, without the user name in their paths, see [Cache paths](#cache-paths) |
 
 Example with all optional properties:
 ```
@@ -146,6 +154,17 @@ Credentials are stored under the `repositories.credentials` key, for example:
   }
 }
 ```
+
+## Cache paths
+
+Files downloaded with credentials are stored in the cache under a path that has the
+user name, like `https/alex@artifacts.foo.com/…` (with `@` escaped as `%40`), rather than
+under `https/artifacts.foo.com/…`. Passwords never go in cache paths.
+
+Setting `transparent` to `true` stores them at the same place as if they had been
+downloaded without credentials. Downloads with any user name, or without credentials, then
+share them. That's the default for the credentials coursier reads from `GITHUB_TOKEN` or
+`GH_TOKEN` (see [GitHub Packages](other-repositories.md#github-packages)).
 
 ## How credentials are matched
 

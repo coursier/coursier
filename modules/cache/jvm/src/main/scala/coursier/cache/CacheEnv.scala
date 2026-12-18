@@ -1,6 +1,12 @@
 package coursier.cache
 
-import coursier.credentials.{Credentials, DirectCredentials, FileCredentials, Password}
+import coursier.credentials.{
+  Credentials,
+  DirectCredentials,
+  FileCredentials,
+  GitHubTokenCredentials,
+  Password
+}
 import coursier.parse.{CachePolicyParser, CredentialsParser}
 import coursier.util.{EnvEntry, EnvValues}
 
@@ -160,6 +166,15 @@ object CacheEnv {
 
     configCredentials ++ legacyCredentials
   }
+
+  /** Credentials for GitHub Packages, from a GitHub token in the environment, if any
+    *
+    * See [[coursier.credentials.GitHubTokenCredentials]]: the token is read from `GITHUB_TOKEN`, or
+    * `GH_TOKEN`, it's only sent to `https://maven.pkg.github.com`, and only if no other credentials
+    * match.
+    */
+  def githubTokenCredentials(env: String => Option[String]): Seq[Credentials] =
+    GitHubTokenCredentials.fromEnv(env).toSeq
 
   def credentialsFromConfig(configPath: Path): Seq[Credentials] = {
     val configDb = ConfigDb.open(configPath).fold(e => throw new Exception(e), identity)
