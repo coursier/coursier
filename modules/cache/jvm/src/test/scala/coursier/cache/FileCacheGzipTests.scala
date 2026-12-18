@@ -97,7 +97,8 @@ object FileCacheGzipTests extends TestSuite {
 
           assert(java.util.Arrays.equals(os.read.bytes(os.Path(f)), body))
 
-          val dirContent = os.list(os.Path(f) / os.up).map(_.last).sorted
+          val dirContent =
+            os.list(os.Path(f) / os.up).map(_.last).filter(_ != CacheUsage.markerName).sorted
           assert(dirContent == Seq(".foo.jar.checked", "foo.jar"))
         }
       }

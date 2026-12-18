@@ -46,7 +46,10 @@ object FileCacheLocalArtifactTests extends TestSuite {
     /** Everything under the cache directory, as paths relative to it. */
     def cacheLayout: Seq[os.SubPath] =
       if (os.exists(cacheDir))
-        os.walk(cacheDir).filter(os.isFile).map(_.relativeTo(cacheDir).asSubPath).sorted
+        os.walk(cacheDir).filter(
+          os.isFile
+        ).filter(_.last != CacheUsage.markerName).map(_.relativeTo(cacheDir).asSubPath)
+          .sorted
       else
         Nil
 
