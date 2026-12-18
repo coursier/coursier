@@ -8,7 +8,9 @@ In the CLI and the high level API, the default repositories are
 
 (Only Maven Central from Scala.JS.)
 
-These can be changed via the `COURSIER_REPOSITORIES` environment variable,
+These can be changed via the `COURSIER_REPOSITORIES` environment variable
+(or the `coursier.repositories` Java property, or `repositories.default` in the Scala CLI config
+file — see [Configuration](other-configuration.md#repositories) for the precedence order),
 which should contain a list of repositories, separated by `|`. Repositories
 are parsed the same way as the `-r` option in the CLI, like
 ```

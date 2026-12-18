@@ -125,9 +125,12 @@ Only `--credentials` and `--credential-file` are considered then.
 ## Scala CLI config file
 
 If a [Scala CLI](https://scala-cli.virtuslab.org/) configuration file is present
-(at `~/.config/scala-cli/config.json`, or as specified by the `SCALA_CLI_CONFIG`
-environment variable / `scala-cli.config` Java property), coursier reads repository
-credentials from it as well.
+(by default `~/.local/share/scalacli/secrets/config.json` on Linux,
+`~/Library/Application Support/ScalaCli/secrets/config.json` on macOS, or
+`%LOCALAPPDATA%\ScalaCli\data\secrets\config.json` on Windows, or as specified by the
+`SCALA_CLI_CONFIG` environment variable / `scala-cli.config` Java property), coursier reads
+repository credentials from it as well. See [Configuration](other-configuration.md#credentials) for
+how credential sources take precedence over each other and how to disable reading config files.
 
 Credentials are stored under the `repositories.credentials` key, for example:
 ```json

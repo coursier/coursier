@@ -26,16 +26,11 @@ object CacheDefaults {
 
   lazy val cacheServerAddress: Option[String] =
     CacheEnv.defaultServerAddress(CacheEnv.server.read())
-  lazy val cacheServerBasicAuth: Option[Secret[String]] = {
-    val userValues     = CacheEnv.serverUser.read()
-    val passwordValues = CacheEnv.serverPassword.read()
-    val userOpt        = userValues.prop.orElse(userValues.env)
-    val passwordOpt    = passwordValues.prop.orElse(passwordValues.env)
-    if (userOpt.isEmpty && passwordOpt.isEmpty)
-      None
-    else
-      Some(Secret((userOpt.toSeq ++ passwordOpt.toSeq).mkString(":")))
-  }
+  lazy val cacheServerBasicAuth: Option[Secret[String]] =
+    CacheEnv.defaultServerBasicAuth(
+      CacheEnv.serverUser.read(),
+      CacheEnv.serverPassword.read()
+    )
 
   @deprecated(
     "Legacy cache location support was dropped, this method does nothing.",
