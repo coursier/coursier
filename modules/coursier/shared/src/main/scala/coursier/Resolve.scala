@@ -189,13 +189,12 @@ import scala.language.higherKinds
   def allMirrors: F[Seq[Mirror]] =
     S.delay(allMirrors0)
 
-  private def fetchVia: F[ResolutionProcess.Fetch0[F]] = {
+  private def ioWithConflicts0(
+    repositories: Seq[Repository]
+  ): F[(Resolution, Seq[UnsatisfiedRule])] = {
     val fetchs = cache.fetchs
-    finalRepositories.map(r => ResolutionProcess.fetch0(r, fetchs.head, fetchs.tail)(S))
-  }
-
-  private def ioWithConflicts0(fetch: ResolutionProcess.Fetch0[F])
-    : F[(Resolution, Seq[UnsatisfiedRule])] = {
+    val fetch =
+      transformFetcher(ResolutionProcess.fetch0(repositories, fetchs.head, fetchs.tail)(S))
 
     val initialRes = Resolve.initialResolution(
       finalDependencies,
@@ -266,7 +265,7 @@ import scala.language.higherKinds
       }
 
     for {
-      res0 <- run(initialRes)
+      res0 <- run(initialRes.copy(repositories = repositories))
       res1 <- validate0(res0)
       t    <- recurseOnRules(res1, resolutionParams.actualRules)
       (res2, conflicts) = t
@@ -275,10 +274,7 @@ import scala.language.higherKinds
   }
 
   def ioWithConflicts: F[(Resolution, Seq[UnsatisfiedRule])] =
-    fetchVia.flatMap { f =>
-      val fetchVia0 = transformFetcher(f)
-      ioWithConflicts0(fetchVia0)
-    }
+    finalRepositories.flatMap(ioWithConflicts0)
 
   def io: F[Resolution] =
     ioWithConflicts.map(_._1)

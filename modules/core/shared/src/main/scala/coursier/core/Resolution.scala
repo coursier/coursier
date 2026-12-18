@@ -1591,6 +1591,8 @@ object Resolution {
   *   cache of known projects
   * @param errorCache:
   *   keeps track of the modules whose project definition could not be found
+  * @param repositories:
+  *   repositories after mirror substitution, in resolution order
   */
 @data(
   deprecatedSetters = true,
@@ -1629,7 +1631,9 @@ object Resolution {
   defaultVariantAttributes: VariantSelector.AttributesBased =
     VariantSelector.AttributesBased.empty,
   @since
-  ignoreOptionalFromDepMgmt: Boolean = false
+  ignoreOptionalFromDepMgmt: Boolean = false,
+  @since
+  repositories: Seq[Repository] = Nil
 ) {
 
   lazy val dependencies: Set[Dependency] =

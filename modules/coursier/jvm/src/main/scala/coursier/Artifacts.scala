@@ -6,11 +6,11 @@ import java.lang.{Boolean => JBoolean}
 import coursier.cache.{ArtifactError, Cache}
 import coursier.core._
 import coursier.error.FetchError
+import coursier.maven.{MavenRepositoryInternal, MavenRepositoryLike}
 import coursier.util.{Artifact, Sync, Task}
 import coursier.util.Monad.ops._
 
 import scala.collection.compat._
-import scala.collection.mutable
 import scala.concurrent.duration.Duration
 import scala.concurrent.{Await, ExecutionContext, Future}
 import dataclass.{data, since}
@@ -152,25 +152,43 @@ import dataclass.{data, since}
       .mapValues(_.map(_._2).distinct)
       .toMap
 
-    val allArtifacts = (a.map(_._3) ++ extraArtifacts(a)).distinct
-    val res = Artifacts.fetchArtifacts(
-      allArtifacts,
-      cache,
-      otherCaches: _*
-    )(S)
+    def fallbacks(artifact: Artifact): Seq[Artifact] =
+      (for {
+        (dep, publication) <- byArtifact.getOrElse(artifact, Nil)
+        pub                <- publication.toOption.toSeq
+        if pub.classifier == Classifier.sources || pub.classifier == Classifier.javadoc
+        resolution <- resolutions
+        (source, project) <- resolution.projectCache0.get(dep.moduleVersionConstraint).collect {
+          case (m: MavenRepositoryLike, p) => (m, p)
+        }.toSeq
+        if !MavenRepositoryInternal.isSnapshot(project.actualVersion0)
+        // artifacts0 sets the requested classifier on dep. Ask for it as an optional extra again.
+        base      = dep.copy(publication = Publication.empty)
+        requested = Some(Seq(pub.classifier))
+        if source.artifacts(base, project, requested).contains(pub -> artifact)
+        repo <- resolution.repositories.collect { case m: MavenRepositoryLike if m != source => m }
+        (p, candidate) <- repo.artifacts(base, project, requested)
+        if p == pub && candidate.url != artifact.url
+      } yield candidate).distinct
 
-    res.map { l =>
-      val l0 = l.map {
-        case (a, f) =>
-          byArtifact.get(a) match {
-            case None =>
-              (Nil, Seq((a, f)))
-            case Some(depPubs) =>
-              val l = depPubs.map {
-                case (d, p) => (d, p, a, f)
-              }
-              (l, Nil)
-          }
+    val allArtifacts = (a.map(_._3) ++ extraArtifacts(a)).distinct
+    val res          = Artifacts.fetchWithFallbacks(allArtifacts, cache, otherCaches, fallbacks)(S)
+
+    res.map { files =>
+      val l0 = allArtifacts.map { original =>
+        val (a, f) = files.get(original) match {
+          case Some((actual, file)) => (actual, Some(file))
+          case None                 => (original, None)
+        }
+        byArtifact.get(original) match {
+          case None =>
+            (Nil, Seq((a, f)))
+          case Some(depPubs) =>
+            val l = depPubs.map {
+              case (d, p) => (d, p, a, f)
+            }
+            (l, Nil)
+        }
       }
 
       Artifacts.Result(l0.flatMap(_._1), l0.flatMap(_._2))
@@ -452,14 +470,48 @@ object Artifacts {
     otherCaches: Cache[F]*
   )(implicit
     S: Sync[F]
-  ): F[Seq[(Artifact, Option[File])]] = {
-
-    val groupedArtifacts = groupArtifacts(artifacts)
-
-    def reorder[T](l: Seq[(Artifact, T)]): Seq[(Artifact, T)] = {
-      val indices = artifacts.zipWithIndex.toMap
-      l.sortBy { case (a, _) => indices.getOrElse(a, -1) } // -1 case should never happen
+  ): F[Seq[(Artifact, Option[File])]] =
+    fetchFiles(artifacts, cache, otherCaches).map { files =>
+      artifacts.map(a => a -> files(a).toOption)
     }
+
+  private def fetchWithFallbacks[F[_]](
+    artifacts: Seq[Artifact],
+    cache: Cache[F],
+    otherCaches: Seq[Cache[F]],
+    fallbacks: Artifact => Seq[Artifact]
+  )(implicit S: Sync[F]): F[Map[Artifact, (Artifact, File)]] = {
+    // Keep the original key for dependency associations, but report the URL we fetched.
+    def loop(
+      pending: Seq[(Artifact, Artifact)],
+      remaining: Artifact => Seq[Artifact]
+    ): F[Map[Artifact, (Artifact, File)]] =
+      fetchFiles(pending.map(_._2).distinct, cache, otherCaches).flatMap { files =>
+        val found = pending.flatMap { case (original, current) =>
+          files(current).toOption.map(file => original -> (current, file))
+        }.toMap
+        val retries = pending.collect {
+          case (original, current) if files(current).left.exists(_.notFound) =>
+            original -> remaining(original)
+        }.filter(_._2.nonEmpty)
+
+        if (retries.isEmpty) S.point(found)
+        else {
+          val next = retries.map { case (original, candidates) => original -> candidates.head }
+          val rest = retries.toMap
+          loop(next, original => rest(original).tail).map(found ++ _)
+        }
+      }
+
+    loop(artifacts.map(a => a -> a), fallbacks)
+  }
+
+  private def fetchFiles[F[_]](
+    artifacts: Seq[Artifact],
+    cache: Cache[F],
+    otherCaches: Seq[Cache[F]]
+  )(implicit S: Sync[F]): F[Map[Artifact, Either[ArtifactError, File]]] = {
+    val groupedArtifacts = groupArtifacts(artifacts)
 
     val tasks = groupedArtifacts.map { l =>
       val tasks0 = l.map { artifact =>
@@ -486,41 +538,17 @@ object Artifacts {
     }
 
     task.flatMap { results =>
-
-      val ignoredErrors  = new mutable.ListBuffer[(Artifact, ArtifactError)]
-      val errors         = new mutable.ListBuffer[(Artifact, ArtifactError)]
-      val artifactToFile = new mutable.ListBuffer[(Artifact, File)]
-
-      results.foreach {
-        case (artifact, Left(err)) if artifact.optional && (err.notFound || err.forbidden) =>
-          ignoredErrors += artifact -> err
-        case (artifact, Left(err)) =>
-          errors += artifact -> err
-        case (artifact, Right(f)) =>
-          artifactToFile += artifact -> f
-      }
-
-      def result(withIgnoredErrors: Boolean): Seq[(Artifact, Option[File])] = {
-        val withFiles = artifactToFile.toList.map { case (a, f) => (a, Some(f)) }
-        def noFiles   = ignoredErrors.map { case (a, _) => (a, None) }
-        reorder(if (withIgnoredErrors) withFiles ++ noFiles else withFiles)
-      }
-
-      if (otherCaches.isEmpty)
-        if (errors.isEmpty)
-          S.point(result(true))
-        else
-          S.fromAttempt(Left(new FetchError.DownloadingArtifacts(errors.toList)))
-      else if (errors.isEmpty && ignoredErrors.isEmpty)
-        S.point(result(false))
-      else
-        fetchArtifacts(
-          errors.map(_._1).toSeq ++ ignoredErrors.map(_._1).toSeq,
-          otherCaches.head,
-          otherCaches.tail: _*
-        ).map { l =>
-          reorder(result(false) ++ l)
+      val failures = results.collect { case (a, Left(err)) => (a, err) }
+      if (otherCaches.nonEmpty && failures.nonEmpty)
+        fetchFiles(failures.map(_._1), otherCaches.head, otherCaches.tail)
+          .map(results.toMap ++ _)
+      else {
+        val errors = failures.filterNot { case (a, err) =>
+          a.optional && (err.notFound || err.forbidden)
         }
+        if (errors.isEmpty) S.point(results.toMap)
+        else S.fromAttempt(Left(new FetchError.DownloadingArtifacts(errors)))
+      }
     }
   }
 

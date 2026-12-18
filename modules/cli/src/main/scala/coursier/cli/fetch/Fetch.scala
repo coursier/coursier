@@ -41,33 +41,24 @@ object Fetch extends CoursierCommand[FetchOptions] {
     for {
       t <- resolveTask
       (res, scalaVersionOpt, platformOpt, _) = t
-      artifacts = coursier.Artifacts.artifacts0(
-        res,
-        params.artifact.classifiers,
-        params.artifact.attributes,
-        Some(params.artifact.mainArtifacts), // allow to be null?
-        Some(params.artifact.artifactTypes), // allow to be null?
-        params.resolve.classpathOrder.getOrElse(true)
+      result <- coursier.Artifacts(
+        cache = cache,
+        resolutions = Seq(res),
+        classifiers = params.artifact.classifiers,
+        attributes = params.artifact.attributes,
+        mainArtifactsOpt = Some(params.artifact.mainArtifacts),
+        artifactTypesOpt = Some(params.artifact.artifactTypes),
+        classpathOrder = params.resolve.classpathOrder.getOrElse(true)
       )
-
-      artifactFiles <- coursier.Artifacts.fetchArtifacts(
-        artifacts.map(_._3).distinct,
-        cache
-        // FIXME Allow to adjust retryCount via CLI args?
-      )
+        .ioResult
 
       _ <- {
         params.jsonOutputOpt match {
           case Some(output) =>
             Task.delay {
-              val byArtifacts = artifacts.groupMap(_._3) { case (dep, pub, _) => (dep, pub) }
               val report = JsonReport.report(
                 res,
-                for {
-                  (art, fileOpt) <- artifactFiles
-                  depPubs        <- byArtifacts.get(art).toSeq
-                  (dep, pub)     <- depPubs
-                } yield (dep, pub, art, fileOpt),
+                result.fullDetailedArtifacts0,
                 addUrls = params.jsonReportAddUrls
               )
 
@@ -81,7 +72,7 @@ object Fetch extends CoursierCommand[FetchOptions] {
       res,
       scalaVersionOpt,
       platformOpt,
-      artifactFiles.collect { case (a, Some(f)) => a -> f }
+      result.artifacts
     )
   }
 
