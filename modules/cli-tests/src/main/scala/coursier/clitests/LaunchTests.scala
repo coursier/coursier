@@ -452,7 +452,7 @@ abstract class LaunchTests extends TestSuite with LauncherOptions {
           workDir,
           "--",
           "--help"
-        ).call(cwd = tmpDir0)
+        ).call(cwd = tmpDir0, env = TestUtil.withoutCi)
         val found = os.list(workDir)
         val hybridLauncher = found match {
           case Seq(f) => f

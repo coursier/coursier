@@ -1180,7 +1180,7 @@ abstract class BootstrapTests extends TestSuite with LauncherOptions {
           "-o",
           propsLauncher
         )
-          .call(stdin = os.Inherit, stdout = os.Inherit)
+          .call(env = TestUtil.withoutCi, stdin = os.Inherit, stdout = os.Inherit)
 
         val urls0 = {
           val zf = new ZipFile(propsLauncher.toIO)
@@ -1403,7 +1403,7 @@ abstract class BootstrapTests extends TestSuite with LauncherOptions {
         val secondCache = root / "cache-2"
         val thirdCache  = root / "cache-3"
         os.proc(launcher, "fetch", propsDep, "--cache", firstCache)
-          .call(cwd = root, stdin = os.Inherit, stdout = os.Inherit)
+          .call(cwd = root, env = TestUtil.withoutCi, stdin = os.Inherit, stdout = os.Inherit)
         val proc = os.proc(
           launcher,
           "launch",

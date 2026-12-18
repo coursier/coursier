@@ -70,7 +70,7 @@ abstract class FetchTests extends TestSuite {
 
         val res0 =
           os.proc(launcher, "fetch", "org.scala-lang:scala-compiler:2.13.8", "--cache", cache)
-            .call()
+            .call(env = TestUtil.withoutCi)
         val jars0 = res0.out.text()
           .linesIterator
           .toVector
@@ -123,7 +123,7 @@ abstract class FetchTests extends TestSuite {
         )
         val res0 =
           os.proc(launcher, "fetch", args, "--cache", cache)
-            .call()
+            .call(env = TestUtil.withoutCi)
         val jars0 = res0.out.text()
           .linesIterator
           .toVector

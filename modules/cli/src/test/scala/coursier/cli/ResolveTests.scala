@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets
 
 import caseapp.core.{Indexed, RemainingArgs}
 import cats.data.Validated
+import coursier.Repositories
 import coursier.cli.install.SharedChannelOptions
 import coursier.cli.options.{CacheOptions, DependencyOptions, OutputOptions, ResolutionOptions}
 import coursier.cli.resolve.{
@@ -29,6 +30,17 @@ object ResolveTests extends TestSuite {
 
   override def utestAfterAll(): Unit = {
     pool.shutdown()
+  }
+
+  /** The "not found" lines of the remote default repositories for `path`: Maven Central, preceded
+    * by its Google Cloud Storage mirror when `CI` is set (see
+    * `Repositories.hardCodedDefaultRepositories`)
+    */
+  def defaultRemoteNotFound(path: String): String = {
+    val gcsRoots = if (System.getenv("CI") == null) Nil else Seq(Repositories.centralGcs.root)
+    (gcsRoots :+ Repositories.central.root)
+      .map(root => s"  not found: $root/$path")
+      .mkString("\n")
   }
 
   def paramsOrThrow(options: SharedResolveOptions): ResolveParams =
@@ -256,7 +268,9 @@ object ResolveTests extends TestSuite {
       val expectedOutput =
         s"""Error downloading ioi.get-coursier:coursier-core_2.12:1.1.0-M9
            |  not found: $notFoundPath
-           |  not found: https://repo1.maven.org/maven2/ioi/get-coursier/coursier-core_2.12/1.1.0-M9/coursier-core_2.12-1.1.0-M9.pom
+           |${defaultRemoteNotFound(
+            "ioi/get-coursier/coursier-core_2.12/1.1.0-M9/coursier-core_2.12-1.1.0-M9.pom"
+          )}
            |io.get-coursier:coursier-cache_2.12:1.1.0-M9:default
            |io.get-coursier:coursier-core_2.12:1.1.0-M9:default
            |ioi.get-coursier:coursier-core_2.12:1.1.0-M9:default(runtime)
@@ -476,15 +490,16 @@ object ResolveTests extends TestSuite {
         .unsafeRun(wrapExceptions = true)(using ec)
 
       val output = new String(stdout.toByteArray, StandardCharsets.UTF_8)
-      val expectedOutput =
-        """https://repo1.maven.org/maven2/com/github/alexarchambault/case-app_2.13/2.0.0-M9/case-app_2.13-2.0.0-M9.jar
-          |https://repo1.maven.org/maven2/org/scala-lang/scala-library/2.13.0/scala-library-2.13.0.jar
-          |https://repo1.maven.org/maven2/com/github/alexarchambault/case-app-annotations_2.13/2.0.0-M9/case-app-annotations_2.13-2.0.0-M9.jar
-          |https://repo1.maven.org/maven2/com/github/alexarchambault/case-app-util_2.13/2.0.0-M9/case-app-util_2.13-2.0.0-M9.jar
-          |https://repo1.maven.org/maven2/com/chuusai/shapeless_2.13/2.3.3/shapeless_2.13-2.3.3.jar
-          |""".stripMargin
+      val expectedPaths = Seq(
+        "com/github/alexarchambault/case-app_2.13/2.0.0-M9/case-app_2.13-2.0.0-M9.jar",
+        "org/scala-lang/scala-library/2.13.0/scala-library-2.13.0.jar",
+        "com/github/alexarchambault/case-app-annotations_2.13/2.0.0-M9/case-app-annotations_2.13-2.0.0-M9.jar",
+        "com/github/alexarchambault/case-app-util_2.13/2.0.0-M9/case-app-util_2.13-2.0.0-M9.jar",
+        "com/chuusai/shapeless_2.13/2.3.3/shapeless_2.13-2.3.3.jar"
+      )
 
-      assert(expectedOutput.noCrLf == output.noCrLf)
+      val paths = output.linesIterator.filter(_.nonEmpty).map(TestUtil.centralRelativePath).toSeq
+      assert(paths == expectedPaths)
     }
 
     test("exclude root dependencies") {
@@ -637,7 +652,9 @@ object ResolveTests extends TestSuite {
             val expectedMessage =
               s"""Resolution error: Error downloading com.chuusaiz:shapeless_2.13:2.3.3
                  |  not found: $notFoundPath
-                 |  not found: https://repo1.maven.org/maven2/com/chuusaiz/shapeless_2.13/2.3.3/shapeless_2.13-2.3.3.pom""".stripMargin
+                 |${defaultRemoteNotFound(
+                  "com/chuusaiz/shapeless_2.13/2.3.3/shapeless_2.13-2.3.3.pom"
+                )}""".stripMargin
             val message = e.message.replace(System.getProperty("user.home"), "HOME")
             assert(message.noCrLf == expectedMessage.noCrLf)
             false
