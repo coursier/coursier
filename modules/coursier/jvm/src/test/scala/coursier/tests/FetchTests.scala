@@ -1,9 +1,13 @@
 package coursier.tests
 
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Path}
+
 import coursier.{Artifacts, Fetch, Repositories}
 import coursier.core.{Classifier, Configuration, Dependency, Extension, Type, VariantSelector}
 import coursier.maven.{MavenRepository, MavenRepositoryLike}
 import coursier.ivy.IvyRepository
+import coursier.params.MavenMirror
 import coursier.util.StringInterpolators._
 import coursier.util.{InMemoryRepository, Task}
 import coursier.version.VersionConstraint
@@ -34,6 +38,64 @@ object FetchTests extends TestSuite {
   private implicit val ec: ExecutionContext = TestHelpers.ec
 
   val tests = Tests {
+
+    test("classifierRepositories") {
+      val dir = Files.createTempDirectory("coursier-classifiers")
+      try {
+        val path = "org/example/lib/1.0/lib-1.0"
+        def write(repo: String, suffix: String, content: String = ""): Path = {
+          val file = dir.resolve(repo).resolve(path + suffix)
+          Files.createDirectories(file.getParent)
+          Files.write(file, content.getBytes(StandardCharsets.UTF_8))
+        }
+        def repo(name: String): MavenRepository = MavenRepository(dir.resolve(name).toUri.toString)
+
+        write(
+          "a",
+          ".pom",
+          """<project><modelVersion>4.0.0</modelVersion><groupId>org.example</groupId>
+            |<artifactId>lib</artifactId><version>1.0</version></project>""".stripMargin
+        )
+        val sources = write("b", "-sources.jar")
+        val dep     = dep"org.example:lib:1.0"
+        val local = Fetch().noMirrors
+          .withRepositories(Seq(repo("a"), repo("empty"), repo("original")))
+          .addMirrors(MavenMirror(repo("b").root, repo("original").root))
+          .addDependencies(dep)
+          .addClassifiers(Classifier.sources)
+
+        // A missing main JAR can also be optional, but must not fall back.
+        write("b", ".jar")
+        assert(local.withMainArtifacts().run() == Seq(sources.toFile))
+
+        val jar = write("a", ".jar")
+        val res = local.withMainArtifacts().runResult()
+        assert(res.files == Seq(jar.toFile, sources.toFile))
+        val (d, pub, artifact, file) = res.fullDetailedArtifacts0.last
+        assert(d.module == dep.module)
+        assert(pub.exists(_.classifier == Classifier.sources))
+        assert(artifact.url == sources.toUri.toString)
+        assert(file.contains(sources.toFile))
+        assert(res.fullExtraArtifacts.isEmpty)
+
+        val docs    = local.withClassifiers(Set(Classifier.javadoc))
+        val missing = docs.runResult()
+        assert(missing.files.isEmpty)
+        assert(missing.fullDetailedArtifacts0.map(_._4) == Seq(None))
+        val javadoc = write("b", "-javadoc.jar")
+        assert(docs.run() == Seq(javadoc.toFile))
+
+        val preferred = write("a", "-sources.jar")
+        assert(local.run() == Seq(preferred.toFile))
+        write("a", "-sources.jar.sha1", "0000000000000000000000000000000000000000")
+        assert(local.eitherResult().isLeft)
+      }
+      finally {
+        val paths = Files.walk(dir)
+        try paths.sorted(java.util.Comparator.reverseOrder[Path]).forEach(Files.deleteIfExists(_))
+        finally paths.close()
+      }
+    }
 
     test("artifactTypes") {
       test("default") {
