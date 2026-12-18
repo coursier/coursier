@@ -63,6 +63,12 @@ private[net] object winhttp {
     buffer: Ptr[Byte],
     bufferLength: DWORD
   ): BOOL = extern
+  def WinHttpQueryOption(
+    handle: HINTERNET,
+    option: DWORD,
+    buffer: Ptr[Byte],
+    bufferLength: Ptr[DWORD]
+  ): BOOL = extern
   def WinHttpSetCredentials(
     request: HINTERNET,
     authTargets: DWORD,
@@ -120,6 +126,10 @@ private[net] object WinHttpConstants {
   final val WINHTTP_QUERY_RAW_HEADERS_CRLF = 22
 
   final val WINHTTP_OPTION_DISABLE_FEATURE          = 63
+  final val WINHTTP_OPTION_RESOLVE_TIMEOUT          = 2
+  final val WINHTTP_OPTION_CONNECT_TIMEOUT          = 3
+  final val WINHTTP_OPTION_SEND_TIMEOUT             = 5
+  final val WINHTTP_OPTION_RECEIVE_TIMEOUT          = 6
   final val WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT = 7
   final val WINHTTP_DISABLE_COOKIES                 = 0x00000001
   final val WINHTTP_DISABLE_REDIRECTS               = 0x00000002
@@ -210,29 +220,47 @@ private[net] final class WinHttpConnection(
 
         val disabled = stackalloc[CUnsignedInt]()
         !disabled = (WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES).toUInt
-        winhttp.WinHttpSetOption(
-          request,
-          WINHTTP_OPTION_DISABLE_FEATURE.toUInt,
-          disabled.asInstanceOf[Ptr[Byte]],
-          sizeof[CUnsignedInt].toUInt
+        if (
+          winhttp.WinHttpSetOption(
+            request,
+            WINHTTP_OPTION_DISABLE_FEATURE.toUInt,
+            disabled.asInstanceOf[Ptr[Byte]],
+            sizeof[CUnsignedInt].toUInt
+          ) == 0
         )
+          throw WinHttpConnection.error(
+            s"Cannot disable redirects and cookies for $url",
+            connectPhase = true
+          )
 
         // Zero means no timeout on the JVM, and leaves WinHTTP's defaults here
         if (connectTimeout > 0 || readTimeout > 0) {
           val c = if (connectTimeout > 0) connectTimeout else 60000
           val r = if (readTimeout > 0) readTimeout else 30000
-          winhttp.WinHttpSetTimeouts(request, c, c, r, r)
+          if (winhttp.WinHttpSetTimeouts(request, c, c, r, r) == 0)
+            throw WinHttpConnection.error(s"Cannot set timeouts of $url", connectPhase = true)
           // the receive timeout above only applies to body reads, waiting for the response
           // headers has its own timeout (90 seconds by default)
           val receiveResponseTimeout = stackalloc[CUnsignedInt]()
           !receiveResponseTimeout = r.toUInt
-          winhttp.WinHttpSetOption(
-            request,
-            WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT.toUInt,
-            receiveResponseTimeout.asInstanceOf[Ptr[Byte]],
-            sizeof[CUnsignedInt].toUInt
+          if (
+            winhttp.WinHttpSetOption(
+              request,
+              WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT.toUInt,
+              receiveResponseTimeout.asInstanceOf[Ptr[Byte]],
+              sizeof[CUnsignedInt].toUInt
+            ) == 0
           )
+            throw WinHttpConnection.error(
+              s"Cannot set the response timeout of $url",
+              connectPhase = true
+            )
         }
+        if (WinHttpConnection.debug)
+          WinHttpConnection.log(
+            s"$method $url: connectTimeout=$connectTimeout readTimeout=$readTimeout, " +
+              WinHttpConnection.timeouts(request)
+          )
 
         val headers = HttpConnection.requestHeaders(requestProperties)
         if (headers.nonEmpty) {
@@ -309,10 +337,19 @@ private[net] final class WinHttpConnection(
     }
 
   private def send(request: winhttp.HINTERNET): (Int, String, Map[String, String]) = {
+    val start     = System.nanoTime()
+    def elapsed() = s"${(System.nanoTime() - start) / 1000000L} ms"
     if (winhttp.WinHttpSendRequest(request, null, 0.toUInt, null, 0.toUInt, 0.toUInt, null) == 0)
       throw WinHttpConnection.error(s"Cannot send request to $url", connectPhase = true)
+    if (WinHttpConnection.debug)
+      WinHttpConnection.log(s"$method $url: request sent after ${elapsed()}")
     if (winhttp.WinHttpReceiveResponse(request, null) == 0)
-      throw WinHttpConnection.error(s"Error receiving response from $url", connectPhase = false)
+      throw WinHttpConnection.error(
+        s"Error receiving response from $url after ${elapsed()}",
+        connectPhase = false
+      )
+    if (WinHttpConnection.debug)
+      WinHttpConnection.log(s"$method $url: response headers received after ${elapsed()}")
 
     val raw   = WinHttpConnection.rawHeaders(request, url)
     val lines = raw.split("\r\n").iterator.filter(_.nonEmpty).toVector
@@ -330,6 +367,49 @@ private[net] final class WinHttpConnection(
 private[net] object WinHttpConnection {
 
   import WinHttpConstants._
+
+  /** Logs to stderr the timeouts WinHTTP reports, how long requests take, and errors.
+    *
+    * For the tests, as these differ between Wine and a real Windows: `coursier.winhttp.debug`
+    * enables it.
+    */
+  @volatile private[net] var debug: Boolean =
+    java.lang.Boolean.getBoolean("coursier.winhttp.debug")
+
+  private[net] def log(message: String): Unit =
+    System.err.println(s"[winhttp] $message")
+
+  /** The timeouts WinHTTP holds for a handle, read back with `WinHttpQueryOption` */
+  private[net] def timeouts(handle: winhttp.HINTERNET): String = {
+    val options = Seq(
+      "resolve"         -> WINHTTP_OPTION_RESOLVE_TIMEOUT,
+      "connect"         -> WINHTTP_OPTION_CONNECT_TIMEOUT,
+      "send"            -> WINHTTP_OPTION_SEND_TIMEOUT,
+      "receive"         -> WINHTTP_OPTION_RECEIVE_TIMEOUT,
+      "receiveResponse" -> WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT
+    )
+    val value = stackalloc[CUnsignedInt]()
+    val size  = stackalloc[CUnsignedInt]()
+    options
+      .map { case (name, option) =>
+        !value = 0.toUInt
+        !size = sizeof[CUnsignedInt].toUInt
+        val res =
+          if (
+            winhttp.WinHttpQueryOption(
+              handle,
+              option.toUInt,
+              value.asInstanceOf[Ptr[Byte]],
+              size
+            ) == 0
+          )
+            s"error ${ErrorHandlingApi.GetLastError()}"
+          else
+            (!value).toString
+        s"$name=$res"
+      }
+      .mkString("WinHTTP timeouts: ", " ", "")
+  }
 
   private val lock     = new Object
   private var sessions = Map.empty[Option[Proxy], winhttp.HINTERNET]
@@ -402,6 +482,8 @@ private[net] object WinHttpConnection {
     // first thing, before anything else gets a chance to overwrite it
     val code = ErrorHandlingApi.GetLastError().toInt
     val msg  = s"$context (WinHTTP error $code)"
+    if (debug)
+      log(msg)
     code match {
       // The server hung up in the middle of the body. Like curl's CURLE_PARTIAL_FILE and the
       // JVM's "Premature EOF", this is a plain IOException rather than a SocketException, so that

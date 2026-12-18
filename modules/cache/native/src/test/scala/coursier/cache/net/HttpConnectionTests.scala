@@ -19,6 +19,14 @@ object HttpConnectionTests extends TestSuite {
   private def unlessWine(f: => Unit): Unit =
     if (!TestUtil.underWine) f
 
+  /** Logs what WinHTTP does on Windows, where these tests behave differently than under Wine */
+  private def withWinHttpDebug[T](f: => T): T = {
+    val former = WinHttpConnection.debug
+    WinHttpConnection.debug = true
+    try f
+    finally WinHttpConnection.debug = former
+  }
+
   // Windows doesn't fire WinHTTP timeouts of a few tens of milliseconds in time (seen on CI, a
   // 50 ms read timeout let a response sent after 400 ms through), so these leave ample margin
   private val readTimeoutMs = 200
@@ -27,7 +35,7 @@ object HttpConnectionTests extends TestSuite {
   val tests = Tests {
 
     test("timeouts") {
-      test("read timeout throws SocketTimeoutException") {
+      test("read timeout throws SocketTimeoutException") - withWinHttpDebug {
         val log = new RequestLog
         RawHttpServer.withServer(log) { _ =>
           Thread.sleep(slowServerMs)
@@ -48,7 +56,7 @@ object HttpConnectionTests extends TestSuite {
         }
       }
 
-      test("FileCache retries a read timeout on plain HTTP") {
+      test("FileCache retries a read timeout on plain HTTP") - withWinHttpDebug {
         val log      = new RequestLog
         val attempts = new AtomicInteger(0)
         RawHttpServer.withServer(log) { _ =>

@@ -68,11 +68,13 @@ object FileCacheResumeTests extends TestSuite {
 
           val res = run(cache, url)
 
-          res match {
-            case Left(_: ArtifactError.DownloadError) =>
+          val error = res match {
+            case Left(e: ArtifactError.DownloadError) => e.describe
             case other => sys.error(s"Expected a download error, got $other")
           }
-          assert(log.methods == List("GET"))
+          // utest prints the values the assertion refers to: the error says what the client
+          // reported when the download was cut, which decides whether it gets retried
+          assert(error.nonEmpty && log.methods == List("GET"))
 
           // the bytes that did make it are kept, for the next attempt to resume from
           assert(layout(cache, url) == Seq((".foo.jar.part", truncateAt.toLong)))
