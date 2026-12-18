@@ -112,6 +112,41 @@ object CacheUsageTests extends TestSuite {
       }
     }
 
+    test("markUsed") {
+
+      test("marks the directories of reused files as used") {
+        withCtx { ctx =>
+          val dir = ctx.fetch("lib/1.0/lib-1.0.jar", t0)
+          val res = ctx.cache(day(10)).markUsed(Seq((dir / "lib-1.0.jar").toNIO))
+          assert(res)
+          assert(ctx.lastUsed(dir) == day(10))
+        }
+      }
+
+      test("returns false if a file was pruned in the meantime") {
+        withCtx { ctx =>
+          val old    = ctx.fetch("lib/1.0/lib-1.0.jar", t0)
+          val recent = ctx.fetch("lib/2.0/lib-2.0.jar", day(20))
+          ctx.prune(day(40), 30)
+
+          val res = ctx.cache(day(40)).markUsed(
+            Seq((recent / "lib-2.0.jar").toNIO, (old / "lib-1.0.jar").toNIO)
+          )
+          assert(!res)
+          assert(!os.exists(old))
+        }
+      }
+
+      test("doesn't mark files outside of the cache") {
+        withCtx { ctx =>
+          val src = ctx.srcDir / "lib.jar"
+          os.write(src, "lib", createFolders = true)
+          assert(ctx.cache(t0).markUsed(Seq(src.toNIO)))
+          assert(!os.exists(ctx.srcDir / CacheUsage.markerName))
+        }
+      }
+    }
+
     test("pruning") {
 
       test("removes the directories not used for longer than the delay") {

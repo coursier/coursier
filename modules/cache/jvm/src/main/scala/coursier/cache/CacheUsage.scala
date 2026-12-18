@@ -47,6 +47,20 @@ private[coursier] object CacheUsage {
       case NonFatal(_) =>
     }
 
+  /** Records the directories of `files` as used at `now`, stopping at the first file that doesn't
+    * exist
+    *
+    * @return
+    *   whether all of `files` exist
+    */
+  def markUsed(location: Path, files: Seq[Path], now: Instant): Boolean =
+    files.forall { file =>
+      Files.exists(file) && {
+        markUsed(location, file, now)
+        true
+      }
+    }
+
   final case class PruneResult(removedFiles: Int, removedBytes: Long)
 
   /** Removes the directories under `location` that weren't used since `cutoff`
