@@ -35,6 +35,8 @@ concurrency:
 
 jobs:
   compile-publish-all:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     name: Compile and publish everything locally
@@ -69,6 +71,8 @@ jobs:
     - run: ./mill -i __.publishLocal
 
   scala-versions:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     name: Scala versions
@@ -94,6 +98,8 @@ jobs:
           >> "$GITHUB_OUTPUT"
 
   test:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     needs: scala-versions
     runs-on: ${{ matrix.OS }}
     name: ${{ matrix.OS }} Scala ${{ matrix.SCALA_VERSION }}
@@ -227,6 +233,8 @@ jobs:
   # ones: from the published coursier-cli artifact and its POM (via a local repository here),
   # rather than from the class path the build computes. Their class path can differ (#3865).
   jar-launcher-tests:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     runs-on: ubuntu-latest
     name: JAR launchers
     timeout-minutes: 50
@@ -254,6 +262,8 @@ jobs:
       #   COURSIER_JNI: force
 
   js-test:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     runs-on: ubuntu-latest
     name: Scala.js
     timeout-minutes: 30
@@ -288,7 +298,70 @@ jobs:
     - run: .github/scripts/selective-tests.sh run -j1 "$JS_TESTS"
       shell: bash
 
+  scala-native-test:
+    runs-on: ${{ matrix.OS }}
+    name: ${{ matrix.OS }} Scala Native
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # TEMPORARY: Windows only while debugging WinHTTP
+        OS: ["windows-latest"]
+    env:
+      NATIVE_TESTS: "__:CsScalaNativeTests.testForked"
+      NATIVE_CLI: "cli.native.nativeLink"
+      # Windows binaries are linked with llvm-mingw (see CsScalaNativeToolchain in mill-build)
+      LLVM_MINGW: "20261215"
+      LLVM_MINGW_SHA256: "3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797"
+    steps:
+    - name: Don't convert LF to CRLF during checkout
+      if: runner.os == 'Windows'
+      run: |
+        git config --global core.autocrlf false
+        git config --global core.eol lf
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        submodules: true
+    - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
+      with:
+        job: ${{ runner.os }}-${{ runner.arch }}
+        ignoreMatrix: true
+        cacheMode: read
+    # HTTP goes through libcurl on Linux and macOS (macOS ships it), WinHTTP on Windows
+    - run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
+      if: runner.os == 'Linux'
+    # zlib, that Scala Native's java.util.zip needs, from the MSYS2 installation of the runners
+    - name: Install zlib
+      if: runner.os == 'Windows'
+      run: C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-zlib"
+    - name: Install llvm-mingw
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        tmp="$(cygpath -u "$RUNNER_TEMP")"
+        name="llvm-mingw-$LLVM_MINGW-ucrt-x86_64"
+        curl -fsSL --retry 5 -o "$tmp/$name.zip" \
+          "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW/$name.zip"
+        echo "$LLVM_MINGW_SHA256  $tmp/$name.zip" | sha256sum -c -
+        # no unzip in Git Bash
+        7z x -y -bso0 -bsp0 "-o$(cygpath -w "$tmp")" "$(cygpath -w "$tmp/$name.zip")"
+        echo "COURSIER_MINGW_TOOLCHAIN=$(cygpath -w "$tmp/$name")" >> "$GITHUB_ENV"
+        echo "COURSIER_MINGW_PREFIX=C:\\msys64\\ucrt64" >> "$GITHUB_ENV"
+    # On pull requests, only the tasks affected by the changes run, see the script
+    - name: Snapshot test inputs at the base commit
+      run: .github/scripts/selective-tests.sh prepare "$NATIVE_TESTS" "$NATIVE_CLI"
+      shell: bash
+      env:
+        SELECTIVE_TESTS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    - run: .github/scripts/selective-tests.sh run "$NATIVE_TESTS"
+      shell: bash
+    - run: .github/scripts/selective-tests.sh run "$NATIVE_CLI"
+      shell: bash
+
   interface-test:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     needs: scala-versions
     runs-on: ubuntu-latest
     name: Interface Scala ${{ matrix.SCALA_VERSION }}
@@ -333,8 +406,11 @@ jobs:
         SCALA_VERSION: ${{ matrix.SCALA_VERSION }}
 
   bin-compat:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     runs-on: ubuntu-latest
     name: Binary compatibility
+    timeout-minutes: 30
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -353,6 +429,8 @@ jobs:
     - run: .github/scripts/selective-tests.sh run -k "__.mimaReportBinaryIssues"
 
   website-check:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     runs-on: ubuntu-latest
     name: Website check
     env:
@@ -413,6 +491,8 @@ jobs:
         retention-days: 2
 
   test-selective-tests-script:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     # The logic deciding which parts of this file matter to a job, in selective-tests.sh, is plain
     # bash and awk, whose versions differ between OSes (bash 3.2 and BSD awk on macOS)
     name: ${{ matrix.OS }} selective-tests.sh
@@ -436,6 +516,8 @@ jobs:
         SELECTIVE_TESTS_TEST_REQUIRE_YAML_PARSER: ${{ runner.os == 'Linux' && 'true' || '' }}
 
   format:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -451,6 +533,8 @@ jobs:
     - run: cs launch scalafmt -- --check
 
   scalafix:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     runs-on: ubuntu-latest
     name: Scalafix
     timeout-minutes: 30
@@ -472,6 +556,8 @@ jobs:
     - run: .github/scripts/selective-tests.sh run "__.fix" -- --check
 
   test-cs-sh:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     name: ${{ matrix.OS }} cs.sh
     runs-on: ${{ matrix.OS }}
     timeout-minutes: 30
@@ -512,7 +598,7 @@ jobs:
   # while releases wait for the whole CI to pass.
   publish-nightly:
     name: Publish nightly
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+    if: false && (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
     # to publish to GitHub Packages
     permissions:
       contents: read
@@ -527,12 +613,13 @@ jobs:
       - "test"
       - "jar-launcher-tests"
       - "js-test"
+      - "scala-native-test"
       - "interface-test"
       - "bin-compat"
       - "website-check"
       - "format"
       - "scalafix"
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    if: false && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
     # to publish to GitHub Packages, and get build provenance attestations for the published files
     permissions:
       contents: read
@@ -548,6 +635,8 @@ jobs:
   # same code on all OSes. Linux builds a different image of the launcher (in Docker), so
   # the one built on the other OSes is checked too.
   native-launchers-affected:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     runs-on: ubuntu-latest
     name: Native launchers affected
     timeout-minutes: 30
@@ -595,7 +684,7 @@ jobs:
   generate-native-launchers:
     name: ${{ matrix.OS }} native
     needs: native-launchers-affected
-    if: needs.native-launchers-affected.outputs.native != 'false'
+    if: false && (needs.native-launchers-affected.outputs.native != 'false')
     runs-on: ${{ matrix.OS }}
     # to attest the build provenance of the launchers
     permissions:
@@ -653,7 +742,7 @@ jobs:
     # The launcher built on ubuntu-26.04 runners crashes with an illegal instruction
     # under QEMU emulating a Nehalem CPU (see qemuCompatTests), stay on 24.04 for now
     needs: native-launchers-affected
-    if: needs.native-launchers-affected.outputs.compat != 'false'
+    if: false && (needs.native-launchers-affected.outputs.compat != 'false')
     runs-on: ubuntu-24.04
     # to attest the build provenance of the launchers
     permissions:
@@ -693,7 +782,7 @@ jobs:
   generate-native-static-launcher:
     name: ${{ matrix.OS }} static native
     needs: native-launchers-affected
-    if: needs.native-launchers-affected.outputs.static != 'false'
+    if: false && (needs.native-launchers-affected.outputs.static != 'false')
     runs-on: ${{ matrix.OS }}
     # to attest the build provenance of the launchers
     permissions:
@@ -739,7 +828,7 @@ jobs:
   generate-native-container-launcher:
     name: ${{ matrix.OS }} container native
     needs: native-launchers-affected
-    if: needs.native-launchers-affected.outputs.container != 'false'
+    if: false && (needs.native-launchers-affected.outputs.container != 'false')
     runs-on: ${{ matrix.OS }}
     # to attest the build provenance of the launchers
     permissions:
@@ -783,6 +872,8 @@ jobs:
           retention-days: 2
 
   generate-standalone-launchers:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     name: ${{ matrix.OS }} standalone jvm
     runs-on: ${{ matrix.OS }}
     # to attest the build provenance of the launchers
@@ -836,6 +927,8 @@ jobs:
           retention-days: 2
 
   generate-standalone-launcher-windows-arm-tmp:
+    # TEMPORARY: only the Windows Scala Native job runs while debugging WinHTTP on a real Windows
+    if: false
     name: windows-11-arm standalone jvm
     runs-on: windows-11-arm
     # to attest the build provenance of the launchers
@@ -885,7 +978,7 @@ jobs:
   generate-jar-launchers:
     name: Upload JAR launchers
     needs: publish
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # to attest the build provenance of the launchers
     permissions:
@@ -922,7 +1015,7 @@ jobs:
   generate-jar-launchers-nightly:
     name: Upload JAR launchers (nightly)
     needs: publish-nightly
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: false && (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -949,7 +1042,7 @@ jobs:
   generate-bat-launcher:
     name: Upload bat launcher
     needs: publish
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: windows-latest
     # to attest the build provenance of the launchers
     permissions:
@@ -992,7 +1085,7 @@ jobs:
       - generate-standalone-launcher-windows-arm-tmp
       - generate-jar-launchers
       - generate-bat-launcher
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1092,7 +1185,7 @@ jobs:
     name: Update cs.sh version
     needs:
       - upload-launchers
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1115,7 +1208,7 @@ jobs:
     name: Update cs version building the Linux launchers
     needs:
       - upload-launchers
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1138,7 +1231,7 @@ jobs:
     name: Update setup-action version
     needs:
       - upload-launchers
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1159,7 +1252,7 @@ jobs:
     name: Update cache-action Coursier version
     needs:
       - upload-launchers
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1180,7 +1273,7 @@ jobs:
     name: Update sbt-coursier version
     needs:
       - generate-jar-launchers
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1206,7 +1299,7 @@ jobs:
       - generate-standalone-launchers
       - generate-standalone-launcher-windows-arm-tmp
       - generate-jar-launchers-nightly
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: false && (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1237,7 +1330,7 @@ jobs:
       - generate-native-static-launcher
       - generate-native-container-launcher
       - generate-jar-launchers
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1303,7 +1396,7 @@ jobs:
     name: Update brew formula
     needs:
       - upload-launchers
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1325,7 +1418,7 @@ jobs:
   update-website-latest:
     name: Update website (snapshot)
     needs: website-check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: false && (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
@@ -1354,7 +1447,7 @@ jobs:
       - website-check
       - update-brew-formula
       - upload-launchers-special-repo
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: false && (startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     # for GH_TOKEN
     environment: release
