@@ -46,6 +46,9 @@ class ProgressBarRefreshDisplay(
     out.write('\n')
   }
 
+  private[loggers] def status(info: RefreshInfo, done: Boolean, width: Int): String =
+    s"  ${display(info, done)}"
+
   def update(
     out: Writer,
     done: Seq[(String, RefreshInfo)],
@@ -76,7 +79,7 @@ class ProgressBarRefreshDisplay(
 
         truncatedPrintln(out, url, width)
         out.clearLine(2)
-        out.write(s"  ${display(info, isDone)}" + System.lineSeparator())
+        out.write(status(info, isDone, width) + System.lineSeparator())
       }
 
       val displayedCount = (done0 ++ downloads).length
