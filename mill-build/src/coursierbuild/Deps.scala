@@ -22,7 +22,7 @@ object Deps {
   def diffUtils    = mvn"io.github.java-diff-utils:java-diff-utils:4.18"
   def dockerClient = mvn"com.spotify:docker-client:8.16.0"
   // Backs `shimScalaAsync` below; used directly by the `async-compat` module, for Scala.js
-  def dottyCpsAsync     = mvn"io.github.dotty-cps-async::dotty-cps-async::1.4.1"
+  def dottyCpsAsync     = mvn"io.github.dotty-cps-async::dotty-cps-async::1.4.2"
   def fastParse         = mvn"com.lihaoyi::fastparse::3.1.1"
   def http4sBlazeServer = mvn"org.http4s::http4s-blaze-server:0.23.19"
   def http4sDsl         = mvn"org.http4s::http4s-dsl:${Versions.http4s}"
