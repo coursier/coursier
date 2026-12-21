@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en" dir="ltr" class="docs-wrapper plugin-docs plugin-id-default docs-version-current docs-doc-page docs-doc-id-other-configuration" data-has-hydrated="false">
+<head>
+<meta charset="UTF-8">
+<meta name="generator" content="Docusaurus v3.10.2">
+<title data-rh="true">Configuration | Coursier</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" property="og:url" content="https://get-coursier.io/docs/next/other-configuration"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-default-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-default-current"><meta data-rh="true" property="og:title" content="Configuration | Coursier"><meta data-rh="true" name="description" content="Coursier reads global configuration from four kinds of sources:"><meta data-rh="true" property="og:description" content="Coursier reads global configuration from four kinds of sources:"><link data-rh="true" rel="canonical" href="https://get-coursier.io/docs/next/other-configuration"><link data-rh="true" rel="alternate" href="https://get-coursier.io/docs/next/other-configuration" hreflang="en"><link data-rh="true" rel="alternate" href="https://get-coursier.io/docs/next/other-configuration" hreflang="x-default"><script data-rh="true" type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Configuration","item":"https://get-coursier.io/docs/next/other-configuration"}]}</script><link rel="alternate" type="application/rss+xml" href="/blog/rss.xml" title="Coursier RSS Feed">
+<link rel="alternate" type="application/atom+xml" href="/blog/atom.xml" title="Coursier Atom Feed"><link rel="stylesheet" href="/assets/css/styles.cdb9fbe2.css">
+<script src="/assets/js/runtime~main.2f03f446.js" defer="defer"></script>
+<script src="/assets/js/main.637ef636.js" defer="defer"></script>
+</head>
+<body>
+<svg style="display: none;"><defs>
+<symbol id="theme-svg-external-link" viewBox="0 0 24 24"><path fill="currentColor" d="M21 13v10h-21v-19h12v2h-10v15h17v-8h2zm3-12h-10.988l4.035 4-6.977 7.07 2.828 2.828 6.977-7.07 4.125 4.172v-11z"/></symbol>
+</defs></svg>
+<script>!function(){var t=function(){try{return new URLSearchParams(window.location.search).get("docusaurus-theme")}catch(t){}}()||function(){try{return window.localStorage.getItem("theme")}catch(t){}}();document.documentElement.setAttribute("data-theme",t||"light"),document.documentElement.setAttribute("data-theme-choice",t||"light")}(),function(){try{const c=new URLSearchParams(window.location.search).entries();for(var[t,e]of c)if(t.startsWith("docusaurus-data-")){var a=t.replace("docusaurus-data-","data-");document.documentElement.setAttribute(a,e)}}catch(t){}}()</script><div id="__docusaurus"><div role="region" aria-label="Skip to main content"><a class="skipToContent_fXgn" href="#__docusaurus_skipToContent_fallback">Skip to main content</a></div><nav aria-label="Main" class="theme-layout-navbar navbar navbar--fixed-top"><div class="navbar__inner"><div class="theme-layout-navbar-left navbar__items"><button aria-label="Toggle navigation bar" aria-expanded="false" class="navbar__toggle clean-btn" type="button"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path stroke="currentColor" stroke-linecap="round" stroke-miterlimit="10" stroke-width="2" d="M4 7h22M4 15h22M4 23h22"></path></svg></button><a class="navbar__brand" href="/"><b class="navbar__title text--truncate">Coursier</b></a><a aria-current="page" class="navbar__item navbar__link navbar__link--active" href="/docs/next/overview">Docs</a><a class="navbar__item navbar__link" href="/blog">Blog</a></div><div class="theme-layout-navbar-right navbar__items navbar__items--right"><div class="navbar__item dropdown dropdown--hoverable dropdown--right"><a aria-current="page" class="navbar__link active" aria-haspopup="true" aria-expanded="false" role="button" href="/docs/next/other-configuration">Next</a><ul class="dropdown__menu"><li><a aria-current="page" class="dropdown__link dropdown__link--active" href="/docs/next/other-configuration">Next</a></li><li><a class="dropdown__link" href="/docs/overview">2.1.27</a></li><li><a class="dropdown__link" href="/docs/2.1.26/overview">2.1.26</a></li><li><a class="dropdown__link" href="/docs/2.1.25/overview">2.1.25</a></li><li><a class="dropdown__link" href="/docs/2.1.25-M26/overview">2.1.25-M26</a></li><li><a class="dropdown__link" href="/docs/2.1.25-M25/overview">2.1.25-M25</a></li><li><a class="dropdown__link" href="/versions">All versions</a></li></ul></div><a href="https://github.com/coursier/coursier" target="_blank" rel="noopener noreferrer" class="navbar__item navbar__link">GitHub<svg width="13.5" height="13.5" aria-label="(opens in new tab)" class="iconExternalLink_nPIU"><use href="#theme-svg-external-link"></use></svg></a><div class="toggle_vylO colorModeToggle_DEke"><button class="clean-btn toggleButton_gllP toggleButtonDisabled_aARS" type="button" disabled="" title="system mode" aria-label="Switch between dark and light mode (currently system mode)"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="toggleIcon_g3eP lightToggleIcon_pyhR"><path fill="currentColor" d="M12,9c1.65,0,3,1.35,3,3s-1.35,3-3,3s-3-1.35-3-3S10.35,9,12,9 M12,7c-2.76,0-5,2.24-5,5s2.24,5,5,5s5-2.24,5-5 S14.76,7,12,7L12,7z M2,13l2,0c0.55,0,1-0.45,1-1s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S1.45,13,2,13z M20,13l2,0c0.55,0,1-0.45,1-1 s-0.45-1-1-1l-2,0c-0.55,0-1,0.45-1,1S19.45,13,20,13z M11,2v2c0,0.55,0.45,1,1,1s1-0.45,1-1V2c0-0.55-0.45-1-1-1S11,1.45,11,2z M11,20v2c0,0.55,0.45,1,1,1s1-0.45,1-1v-2c0-0.55-0.45-1-1-1C11.45,19,11,19.45,11,20z M5.99,4.58c-0.39-0.39-1.03-0.39-1.41,0 c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0s0.39-1.03,0-1.41L5.99,4.58z M18.36,16.95 c-0.39-0.39-1.03-0.39-1.41,0c-0.39,0.39-0.39,1.03,0,1.41l1.06,1.06c0.39,0.39,1.03,0.39,1.41,0c0.39-0.39,0.39-1.03,0-1.41 L18.36,16.95z M19.42,5.99c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06c-0.39,0.39-0.39,1.03,0,1.41 s1.03,0.39,1.41,0L19.42,5.99z M7.05,18.36c0.39-0.39,0.39-1.03,0-1.41c-0.39-0.39-1.03-0.39-1.41,0l-1.06,1.06 c-0.39,0.39-0.39,1.03,0,1.41s1.03,0.39,1.41,0L7.05,18.36z"></path></svg><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="toggleIcon_g3eP darkToggleIcon_wfgR"><path fill="currentColor" d="M9.37,5.51C9.19,6.15,9.1,6.82,9.1,7.5c0,4.08,3.32,7.4,7.4,7.4c0.68,0,1.35-0.09,1.99-0.27C17.45,17.19,14.93,19,12,19 c-3.86,0-7-3.14-7-7C5,9.07,6.81,6.55,9.37,5.51z M12,3c-4.97,0-9,4.03-9,9s4.03,9,9,9s9-4.03,9-9c0-0.46-0.04-0.92-0.1-1.36 c-0.98,1.37-2.58,2.26-4.4,2.26c-2.98,0-5.4-2.42-5.4-5.4c0-1.81,0.89-3.42,2.26-4.4C12.92,3.04,12.46,3,12,3L12,3z"></path></svg><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" class="toggleIcon_g3eP systemToggleIcon_QzmC"><path fill="currentColor" d="m12 21c4.971 0 9-4.029 9-9s-4.029-9-9-9-9 4.029-9 9 4.029 9 9 9zm4.95-13.95c1.313 1.313 2.05 3.093 2.05 4.95s-0.738 3.637-2.05 4.95c-1.313 1.313-3.093 2.05-4.95 2.05v-14c1.857 0 3.637 0.737 4.95 2.05z"></path></svg></button></div><div class="navbarSearchContainer_Bca1"><div class="navbar__search searchBarContainer_NW3z" dir="ltr"><svg aria-hidden="true" class="searchIcon_T3tP" focusable="false" viewBox="0 0 16 16"><path fill="currentColor" d="M6.02945 10.20327a4.17382 4.17382 0 1 1 4.17382-4.17382 4.15609 4.15609 0 0 1-4.17382 4.17382Zm9.69195 4.2199-4.8225-4.82338A5.88021 5.88021 0 0 0 12.058 6.02856 6.00467 6.00467 0 1 0 9.59979 10.8989l4.82338 4.82338a.89729.89729 0 0 0 1.29912 0 .89749.89749 0 0 0-.00087-1.29909Z"></path></svg><input placeholder="Search" aria-label="Search" class="navbar__search-input searchInput_YFbd" value=""><div class="loadingRing_RJI3 searchBarLoadingRing_YnHq"><div></div><div></div><div></div><div></div></div></div></div></div></div><div role="presentation" class="navbar-sidebar__backdrop"></div></nav><div id="__docusaurus_skipToContent_fallback" class="theme-layout-main main-wrapper mainWrapper_z2l0"><div class="docsWrapper_hBAB"><button aria-label="Scroll back to top" class="clean-btn theme-back-to-top-button backToTopButton_sjWU" type="button"></button><div class="docRoot_UBD9"><aside class="theme-doc-sidebar-container docSidebarContainer_YfHR"><div class="sidebarViewport_aRkj"><div class="sidebar_njMd"><nav aria-label="Docs sidebar" class="menu thin-scrollbar menu_SIkG"><ul class="theme-doc-sidebar-menu menu__list"><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="false" href="/docs/next/overview"><span class="categoryLinkLabel_W154">Intro</span></a></div></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="false" href="/docs/next/cli-overview"><span class="categoryLinkLabel_W154">Command-line</span></a></div></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="false" href="/docs/next/cache"><span class="categoryLinkLabel_W154">Features</span></a></div></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="false" href="/docs/next/overview-motivations"><span class="categoryLinkLabel_W154">Motivation</span></a></div></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="false" href="/docs/next/sbt-coursier"><span class="categoryLinkLabel_W154">sbt plugins</span></a></div></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="false" href="/docs/next/api"><span class="categoryLinkLabel_W154">API</span></a></div></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret menu__link--active" role="button" aria-expanded="true" href="/docs/next/other-configuration"><span class="categoryLinkLabel_W154">Other</span></a></div><ul class="menu__list"><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link menu__link--active" aria-current="page" tabindex="0" href="/docs/next/other-configuration"><span class="linkLabel_WmDU">Configuration</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/other-retries"><span class="linkLabel_WmDU">Retries and rate limiting</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/other-repositories"><span class="linkLabel_WmDU">Repositories</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/other-mirrors"><span class="linkLabel_WmDU">Repository mirrors</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/other-credentials"><span class="linkLabel_WmDU">Credentials</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/other-proxy"><span class="linkLabel_WmDU">Proxy</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/json-report"><span class="linkLabel_WmDU">JSON report</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/extra"><span class="linkLabel_WmDU">Extra</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/limitations"><span class="linkLabel_WmDU">Limitations</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/other-version-handling"><span class="linkLabel_WmDU">Version handling</span></a></li><li class="theme-doc-sidebar-item-link theme-doc-sidebar-item-link-level-2 menu__list-item"><a class="menu__link" tabindex="0" href="/docs/next/faq"><span class="linkLabel_WmDU">FAQ</span></a></li></ul></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="false" href="/docs/next/dev-contributing"><span class="categoryLinkLabel_W154">Development</span></a></div></li><li class="theme-doc-sidebar-item-category theme-doc-sidebar-item-category-level-1 menu__list-item menu__list-item--collapsed"><div class="menu__list-item-collapsible"><a class="categoryLink_byQd menu__link menu__link--sublist menu__link--sublist-caret" role="button" aria-expanded="false" href="/docs/next/about-community"><span class="categoryLinkLabel_W154">About</span></a></div></li></ul></nav></div></div></aside><main class="docMainContainer_TBSr"><div class="container padding-top--md padding-bottom--lg"><div class="row"><div class="col docItemCol_VOVn"><div class="theme-doc-version-banner alert alert--warning margin-bottom--md" role="alert"><div>This is unreleased documentation for <!-- -->Coursier<!-- --> <b>Next</b> version.</div><div class="margin-top--md">For up-to-date documentation, see the <b><a href="/docs/overview">latest version</a></b> (<!-- -->2.1.27<!-- -->).</div></div><div class="docItemContainer_Djhp"><article><nav class="theme-doc-breadcrumbs breadcrumbsContainer_Z_bl" aria-label="Breadcrumbs"><ul class="breadcrumbs"><li class="breadcrumbs__item"><a aria-label="Home page" class="breadcrumbs__link" href="/"><svg viewBox="0 0 24 24" class="breadcrumbHomeIcon_YNFT"><path d="M10 19v-5h4v5c0 .55.45 1 1 1h3c.55 0 1-.45 1-1v-7h1.7c.46 0 .68-.57.33-.87L12.67 3.6c-.38-.34-.96-.34-1.34 0l-8.36 7.53c-.34.3-.13.87.33.87H5v7c0 .55.45 1 1 1h3c.55 0 1-.45 1-1z" fill="currentColor"></path></svg></a></li><li class="breadcrumbs__item"><span class="breadcrumbs__link">Other</span></li><li class="breadcrumbs__item breadcrumbs__item--active"><span class="breadcrumbs__link">Configuration</span></li></ul></nav><span class="theme-doc-version-badge badge badge--secondary">Version: Next</span><div class="tocCollapsible_ETCw theme-doc-toc-mobile tocMobile_ITEo"><button type="button" class="clean-btn tocCollapsibleButton_TO0P">On this page</button></div><div class="theme-doc-markdown markdown"><header><h1>Configuration</h1></header><p>Coursier reads global configuration from four kinds of sources:</p>
+<ol>
+<li class=""><strong>Environment variables and Java system properties</strong></li>
+<li class=""><strong>The shared Scala CLI configuration file</strong> (<code>config.json</code>, edited with <code>cs config</code>)</li>
+<li class=""><strong>Coursier&#x27;s own configuration directory</strong> (<code>credentials.properties</code>, <code>mirror.properties</code>, <code>channels/</code>)</li>
+<li class=""><strong>Maven&#x27;s <code>settings.xml</code></strong> (mirrors and proxy settings only)</li>
+</ol>
+<p>Most of these apply to both the <code>cs</code> CLI and the JVM library API — including tools built on it such
+as Mill, Scala CLI, and sbt (through <code>lm-coursier</code>). Where the CLI, API, or bootstrap launchers
+behave differently (notably for proxy setup and channels), the differences are noted below.</p>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="configuration-files">Configuration files<a href="#configuration-files" class="hash-link" aria-label="Direct link to Configuration files" title="Direct link to Configuration files" translate="no">​</a></h2>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>File</th><th>Default location</th><th>Path override</th><th>What coursier reads</th></tr></thead><tbody><tr><td><strong>Scala CLI config file</strong></td><td>Linux / BSD: <code>~/.local/share/scalacli/secrets/config.json</code> (respects <code>XDG_DATA_HOME</code>)<br>macOS: <code>~/Library/Application Support/ScalaCli/secrets/config.json</code><br>Windows: <code>%LOCALAPPDATA%\ScalaCli\data\secrets\config.json</code></td><td><code>SCALA_CLI_CONFIG</code><br><code>scala-cli.config</code></td><td><code>repositories.default</code>, <code>repositories.mirrors</code>, <code>repositories.credentials</code>, <code>httpProxy.address</code>, <code>httpProxy.user</code>, <code>httpProxy.password</code></td></tr><tr><td><strong>Coursier config directory</strong></td><td>Linux / BSD: <code>~/.config/coursier</code> (respects <code>XDG_CONFIG_HOME</code>)<br>macOS: <code>~/Library/Application Support/Coursier</code> and <code>~/Library/Preferences/Coursier</code><br>Windows: <code>%APPDATA%\Coursier\config</code></td><td><code>COURSIER_CONFIG_DIR</code><br><code>coursier.config-dir</code></td><td><code>credentials.properties</code>, <code>credentials/*.properties</code>, <code>mirror.properties</code>, <code>channels/*</code> (CLI only)</td></tr><tr><td><strong>Maven <code>settings.xml</code></strong></td><td><code>~/.m2/settings.xml</code></td><td><code>COURSIER_MAVEN_SETTINGS</code> / <code>coursier.maven-settings</code> (mirrors only)<br><code>CS_MAVEN_HOME</code> / <code>cs.maven.home</code><br><code>MAVEN_HOME</code> / <code>maven.home</code></td><td><code>&lt;mirrors&gt;</code> (and any <code>&lt;server&gt;</code> matching a mirror&#x27;s <code>&lt;id&gt;</code>), active <code>&lt;proxies&gt;</code> (when proxy setup runs)</td></tr></tbody></table>
+<p>A few details about these files:</p>
+<ul>
+<li class=""><strong>Scala CLI config file</strong>: shared between coursier and <a href="https://scala-cli.virtuslab.org/" target="_blank" rel="noopener noreferrer" class="">Scala CLI</a>,
+and managed with <code>cs config &lt;key&gt; [value…]</code> (or <code>scala-cli config</code>). Run <code>cs config --help</code> to
+list keys. Coursier only reads the six keys listed above; all other keys in <code>config.json</code> are
+only used by Scala CLI. Because the file can contain credentials, <code>cs config</code> requires its parent
+directory to be accessible only by its owner (<code>chmod 700</code>) on Linux and macOS.</li>
+<li class=""><strong>Coursier config directory</strong>: on macOS, both <code>~/Library/Application Support/Coursier</code> and
+<code>~/Library/Preferences/Coursier</code> are read, in that order. Setting <code>COURSIER_CONFIG_DIR</code> (or
+<code>coursier.config-dir</code>) replaces that list with a single directory.</li>
+<li class=""><strong>Maven <code>settings.xml</code></strong>: coursier does <strong>not</strong> read <code>&lt;repositories&gt;</code>, <code>&lt;profiles&gt;</code>, or
+standalone <code>&lt;servers&gt;</code> unrelated to a mirror. Values are read literally: passwords encrypted with
+<code>settings-security.xml</code> are not decrypted, and property references like <code>${env.NEXUS_USER}</code> are
+not substituted.</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="environment-variables-and-java-properties">Environment variables and Java properties<a href="#environment-variables-and-java-properties" class="hash-link" aria-label="Direct link to Environment variables and Java properties" title="Direct link to Environment variables and Java properties" translate="no">​</a></h2>
+<p>Most settings exist as both an <code>UPPER_CASE</code> environment variable and a <code>dot.separated</code> Java system
+property (for example <code>COURSIER_CACHE</code> and <code>coursier.cache</code>).</p>
+<ul>
+<li class="">
+<p><strong>Environment variables win over Java properties</strong> whenever both are set (the only wrinkle is
+Maven proxy lookup, where <code>SetupProxy</code> checks both environment variables — <code>CS_MAVEN_HOME</code>, then
+<code>MAVEN_HOME</code> — before either Java property — <code>cs.maven.home</code>, then <code>maven.home</code>).</p>
+</li>
+<li class="">
+<p><strong>Passing Java properties to <code>cs</code></strong>: prefix them with <code>-J</code>, for example:</p>
+<div class="language-text codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-text codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token plain">cs -J-Dcoursier.ttl=&quot;5 min&quot; resolve org.typelevel:cats-core_3:2.12.0</span><br></div></code></pre></div></div>
+</li>
+<li class="">
+<p><strong>Using coursier from sbt</strong>: in versions of sbt&#x27;s <code>lm-coursier</code> affected by a shading bug,
+<code>coursier.*</code> Java properties end up prefixed with <code>lmcoursier.internal.shaded.</code> (for example
+<code>-Dlmcoursier.internal.shaded.coursier.ttl=&quot;5 min&quot;</code>). Prefer environment variables when possible,
+as they are never affected by shading and work the same everywhere. Tools embedding
+<code>coursier-interface</code> (such as Mill and Scala CLI) keep <code>coursier.*</code> properties unshaded.</p>
+</li>
+</ul>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="precedence-by-area">Precedence by area<a href="#precedence-by-area" class="hash-link" aria-label="Direct link to Precedence by area" title="Direct link to Precedence by area" translate="no">​</a></h2>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="repositories">Repositories<a href="#repositories" class="hash-link" aria-label="Direct link to Repositories" title="Direct link to Repositories" translate="no">​</a></h3>
+<p>Default repositories are chosen by taking the <strong>first</strong> source that defines them (they replace each
+other rather than merging):</p>
+<ol>
+<li class=""><code>COURSIER_REPOSITORIES</code> environment variable (<code>|</code>-separated, or whitespace-separated if the value
+contains whitespace; ignored with a warning on stderr if it fails to parse)</li>
+<li class=""><code>coursier.repositories</code> Java property (same format)</li>
+<li class=""><code>repositories.default</code> in the Scala CLI <code>config.json</code> file</li>
+<li class="">Built-in defaults: the local Ivy2 repository (<code>~/.ivy2/local</code>, whose base directory can be
+changed with the <code>coursier.ivy.home</code> Java property, then <code>ivy.home</code>) and Maven Central
+(<code>https://repo1.maven.org/maven2</code>). On Scala.js, Maven Central only.</li>
+</ol>
+<p>On top of those defaults:</p>
+<ul>
+<li class=""><strong>CLI</strong>: <code>-r</code> / <code>--repository</code> <strong>appends</strong> repositories after the defaults. Pass <code>--no-default</code>
+(or prefix any <code>-r</code> value with <code>!</code>, like <code>-r &#x27;!central&#x27;</code>) to ignore all default repositories —
+including <code>COURSIER_REPOSITORIES</code> and <code>config.json</code> — and use only the <code>-r</code> ones.</li>
+<li class=""><strong>API</strong>: <code>Resolve#addRepositories</code> appends after <code>Resolve.defaultRepositories</code>;
+<code>Resolve#withRepositories</code> (or <code>.copy(repositories = …)</code>) replaces them.</li>
+</ul>
+<p>See <a class="" href="/docs/next/other-repositories">Repositories</a> for repository syntax and how cache policies affect
+resolution order across repositories.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="repository-mirrors">Repository mirrors<a href="#repository-mirrors" class="hash-link" aria-label="Direct link to Repository mirrors" title="Direct link to Repository mirrors" translate="no">​</a></h3>
+<p>Mirrors from all configured sources are <strong>combined</strong> into one list and checked in order. The
+<strong>first matching mirror wins</strong> for each repository:</p>
+<ol>
+<li class=""><strong>Primary <code>mirror.properties</code> file</strong>:
+<ul>
+<li class=""><code>COURSIER_MIRRORS</code> environment variable (if set and non-empty), else</li>
+<li class=""><code>coursier.mirrors</code> Java property (if set and non-empty), else</li>
+<li class=""><code>mirror.properties</code> in each coursier config directory (<code>COURSIER_CONFIG_DIR</code> /
+<code>coursier.config-dir</code>, or the OS defaults)</li>
+</ul>
+</li>
+<li class=""><strong>Extra <code>mirror.properties</code> file</strong> (appended after step 1; does not replace it):
+<ul>
+<li class=""><code>COURSIER_EXTRA_MIRRORS</code> environment variable, else</li>
+<li class=""><code>coursier.mirrors.extra</code> Java property</li>
+</ul>
+</li>
+<li class=""><strong><code>repositories.mirrors</code> in Scala CLI <code>config.json</code></strong></li>
+<li class=""><strong><code>&lt;mirrors&gt;</code> in Maven <code>settings.xml</code></strong>, located by:
+<ul>
+<li class=""><code>COURSIER_MAVEN_SETTINGS</code> environment variable, else <code>coursier.maven-settings</code> Java property:
+<code>false</code> / <code>off</code> / <code>0</code> disables reading Maven settings for mirrors; <code>true</code> / <code>on</code> / <code>1</code> keeps
+the directory lookup below; any other non-empty value is used directly as the path to
+<code>settings.xml</code>.</li>
+<li class="">Otherwise, coursier checks <code>settings.xml</code> in <code>CS_MAVEN_HOME</code> (or <code>cs.maven.home</code>), then
+<code>MAVEN_HOME</code> (or <code>maven.home</code>), then <code>~/.m2</code>, and uses the <strong>first directory that actually
+contains a <code>settings.xml</code> file</strong> (so a <code>MAVEN_HOME</code> pointing at a Maven installation without a
+<code>settings.xml</code> at its root does not hide <code>~/.m2/settings.xml</code>).</li>
+</ul>
+</li>
+</ol>
+<p>A few things to keep in mind:</p>
+<ul>
+<li class=""><strong>API</strong>: <code>Resolve#addMirrors</code> <strong>appends</strong> mirrors <em>after</em> <code>Resolve.defaultMirrors</code>, so global
+mirrors still match first. Call <code>Resolve().noMirrors</code> first (or <code>.copy(mirrors = …)</code>) to replace
+global mirrors.</li>
+<li class=""><strong>Bootstrap launchers</strong> (<code>cs bootstrap</code>, non-standalone): read steps 1, 2, and 3 (reading
+<code>config.json</code> requires <code>cs</code> on <code>PATH</code>), but do <strong>not</strong> read Maven <code>settings.xml</code>.</li>
+</ul>
+<p>See <a class="" href="/docs/next/other-mirrors">Repository mirrors</a> for mirror formats and Maven <code>mirrorOf</code> matching rules.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="credentials">Credentials<a href="#credentials" class="hash-link" aria-label="Direct link to Credentials" title="Direct link to Credentials" translate="no">​</a></h3>
+<p>When a request requires authentication, the <strong>first matching credential</strong> for that host and realm
+wins.</p>
+<ol>
+<li class=""><strong>Repository-embedded credentials</strong> take precedence over all global credentials and are sent on
+the first request without waiting for an HTTP <code>401</code> challenge. This covers credentials in a
+repository URL (<code>-r https://user:pass@…</code>), <code>Authentication</code> passed on a <code>Repository</code> in the API,
+and <code>&lt;server&gt;</code> credentials attached to a <code>&lt;mirror&gt;</code> with the same <code>&lt;id&gt;</code> in Maven <code>settings.xml</code>.</li>
+<li class=""><strong><code>repositories.credentials</code> in Scala CLI <code>config.json</code></strong> (checked before <code>COURSIER_CREDENTIALS</code>
+and <code>credentials.properties</code>).</li>
+<li class=""><strong>Either</strong> <code>COURSIER_CREDENTIALS</code> / <code>coursier.credentials</code> <strong>or</strong> coursier&#x27;s properties files —
+these two are <strong>mutually exclusive</strong>:
+<ul>
+<li class="">If <code>COURSIER_CREDENTIALS</code> (env) is set, it is read as a properties file when it starts with
+<code>/</code> or <code>file:</code>, and as inline <code>host user:password</code> lines otherwise.</li>
+<li class="">Else if <code>coursier.credentials</code> (Java property) is set, the same rule applies.</li>
+<li class="">Else (only when <strong>neither</strong> <code>COURSIER_CREDENTIALS</code> nor <code>coursier.credentials</code> is set),
+coursier reads <code>credentials.properties</code> in each coursier config directory, followed by every
+non-hidden <code>*.properties</code> file inside <code>credentials/</code> in each config directory.</li>
+</ul>
+</li>
+<li class=""><strong>CLI <code>--credentials</code> and <code>--credential-file</code></strong> (and API <code>FileCache#addCredentials</code>):
+<ul>
+<li class=""><strong>Appended after</strong> steps 2 and 3, so a global credential for the same host matches before
+<code>--credentials</code> or <code>--credential-file</code> unless global credentials are cleared.</li>
+<li class="">Pass <code>--use-env-credentials=false</code> on the CLI to drop <strong>all</strong> global credentials (steps 2 and
+3 — including <code>config.json</code> and <code>credentials.properties</code>, despite the flag&#x27;s name) so that
+only <code>--credentials</code> and <code>--credential-file</code> are considered.</li>
+<li class="">In the API, call <code>FileCache().noCredentials</code> before <code>.addCredentials(…)</code> (or
+<code>.copy(credentials = …)</code>) to replace global credentials.</li>
+</ul>
+</li>
+</ol>
+<p>Additional notes:</p>
+<ul>
+<li class=""><strong>Maven <code>settings.xml</code> <code>&lt;servers&gt;</code></strong> are not read as general repository credentials; a <code>&lt;server&gt;</code>
+entry is only used when its <code>&lt;id&gt;</code> matches a <code>&lt;mirror&gt;</code> in the same <code>settings.xml</code>.</li>
+<li class=""><strong>Bootstrap launchers</strong> check <code>COURSIER_CREDENTIALS</code> / <code>credentials.properties</code> <em>before</em> Scala
+CLI <code>config.json</code> (the reverse of the CLI and API), and require <code>cs</code> on <code>PATH</code> to read
+<code>config.json</code>.</li>
+</ul>
+<p>See <a class="" href="/docs/next/other-credentials">Credentials</a> for file formats, HTTPS-only rules, and debugging with
+<code>COURSIER_HTTP_DEBUG=1</code>.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="http-and-https-proxy">HTTP and HTTPS proxy<a href="#http-and-https-proxy" class="hash-link" aria-label="Direct link to HTTP and HTTPS proxy" title="Direct link to HTTP and HTTPS proxy" translate="no">​</a></h3>
+<p>Coursier does <strong>not</strong> read the <code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code>, or <code>NO_PROXY</code> environment variables. It
+relies on Java&#x27;s standard proxy system properties (<code>http.proxyHost</code>, <code>https.proxyHost</code>,
+<code>http.proxyPort</code>, <code>https.proxyPort</code>, <code>http.proxyUser</code>, <code>https.proxyUser</code>, <code>http.proxyPassword</code>,
+<code>https.proxyPassword</code>, <code>http.nonProxyHosts</code>).</p>
+<p>The <code>cs</code> CLI, bootstrap launchers, and <code>coursierapi.ProxySetup.setup()</code> automatically run
+<code>Resolve.proxySetup()</code> at startup. The Scala library API does <strong>not</strong> run it automatically — it
+uses whatever Java proxy properties are already set in the JVM unless your code calls
+<code>Resolve.proxySetup()</code> or <code>SetupProxy.setup()</code>.</p>
+<p>When <code>Resolve.proxySetup()</code> runs, sources interact in this order:</p>
+<ol>
+<li class="">
+<p><strong>Java system properties</strong> already passed to the JVM (<code>-Dhttps.proxyHost=…</code>, etc.) are the
+starting point.</p>
+</li>
+<li class="">
+<p><strong>Maven <code>settings.xml</code> <code>&lt;proxies&gt;</code></strong> are checked next. Unlike mirror lookup, proxy setup ignores
+<code>COURSIER_MAVEN_SETTINGS</code> and picks the <strong>first set</strong> directory among:</p>
+<ol>
+<li class=""><code>CS_MAVEN_HOME</code> (env)</li>
+<li class=""><code>MAVEN_HOME</code> (env)</li>
+<li class=""><code>cs.maven.home</code> (Java property)</li>
+<li class=""><code>maven.home</code> (Java property)</li>
+<li class=""><code>~/.m2</code></li>
+</ol>
+<p>It looks for <code>settings.xml</code> only inside that chosen directory (so if <code>MAVEN_HOME</code> is set and has
+no <code>settings.xml</code> at its root, <code>~/.m2/settings.xml</code> is not tried). If the file exists, every
+active <code>&lt;proxy&gt;</code> entry sets the Java proxy properties above — <strong>overwriting</strong> any <code>-D</code> proxy
+properties already set (if several <code>&lt;proxy&gt;</code> entries are active, the last one wins).</p>
+</li>
+<li class="">
+<p><strong>Authenticator check</strong>: if an HTTP or HTTPS proxy now has both a host and a username (from
+<code>settings.xml</code> or <code>-D</code>), coursier registers a JVM-wide <code>java.net.Authenticator</code> (and enables
+<code>Basic</code> auth for HTTPS proxy tunnels unless <code>jdk.http.auth.tunneling.disabledSchemes</code> was
+explicitly set) and <strong>stops</strong>. Scala CLI <code>config.json</code> is not read.</p>
+</li>
+<li class="">
+<p><strong>Scala CLI <code>config.json</code></strong> (<code>httpProxy.address</code>, <code>httpProxy.user</code>, <code>httpProxy.password</code>) is
+read <strong>only if step 3 did not find an authenticated proxy</strong> (meaning either no proxy was set, or
+the proxy from <code>-D</code> or <code>settings.xml</code> had no username). If <code>httpProxy.address</code> is set, it
+<strong>overwrites</strong> the Java proxy properties and registers the authenticator if a user is set.</p>
+</li>
+</ol>
+<p>Set <code>-Dcs.proxy-setup.debug=true</code> to print what <code>SetupProxy</code> reads and sets on stderr. See
+<a class="" href="/docs/next/other-proxy">Proxy</a> for full details.</p>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="directories-and-cache-locations">Directories and cache locations<a href="#directories-and-cache-locations" class="hash-link" aria-label="Direct link to Directories and cache locations" title="Direct link to Directories and cache locations" translate="no">​</a></h3>
+<p>Unless noted otherwise, CLI options and API parameters take precedence over the environment
+variable, which takes precedence over the Java property, which falls back to the OS default.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Setting</th><th>Environment variable</th><th>Java property</th><th>Default</th><th>CLI / API override</th></tr></thead><tbody><tr><td><a class="" href="/docs/next/cache">Main cache</a></td><td><code>COURSIER_CACHE</code></td><td><code>coursier.cache</code></td><td>Linux: <code>~/.cache/coursier/v1</code><br>macOS: <code>~/Library/Caches/Coursier/v1</code><br>Windows: <code>%LOCALAPPDATA%\Coursier\cache\v1</code></td><td><code>--cache</code>, <code>FileCache(location = …)</code></td></tr><tr><td><a class="" href="/docs/next/features-archive-cache">Archive cache</a> (also stores <a class="" href="/docs/next/features-jvm">JVMs</a>)</td><td><code>COURSIER_ARCHIVE_CACHE</code></td><td><code>coursier.archive.cache</code></td><td>Same parent as main cache, with <code>arc</code> instead of <code>v1</code></td><td><code>ArchiveCache(location = …)</code></td></tr><tr><td>Coursier config directory</td><td><code>COURSIER_CONFIG_DIR</code></td><td><code>coursier.config-dir</code></td><td>See <a href="#configuration-files" class="">Configuration files</a></td><td>—</td></tr><tr><td>Coursier data directory</td><td><code>COURSIER_DATA_DIR</code></td><td><code>coursier.data-dir</code></td><td>Linux: <code>~/.local/share/coursier</code><br>macOS: <code>~/Library/Application Support/Coursier</code><br>Windows: <code>%LOCALAPPDATA%\Coursier\data</code></td><td>—</td></tr><tr><td>App install directory (<code>cs install</code>, <code>cs setup</code>)</td><td><code>COURSIER_BIN_DIR</code>, then <code>COURSIER_INSTALL_DIR</code></td><td><code>coursier.install.dir</code></td><td><code>&lt;data-dir&gt;/bin</code></td><td><code>--install-dir</code></td></tr><tr><td>Local Ivy2 repository (<code>ivy2Local</code>)</td><td>—</td><td><code>coursier.ivy.home</code>, then <code>ivy.home</code></td><td><code>~/.ivy2/</code></td><td>—</td></tr></tbody></table>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="cache-behavior-downloads-retries-and-debugging">Cache behavior, downloads, retries, and debugging<a href="#cache-behavior-downloads-retries-and-debugging" class="hash-link" aria-label="Direct link to Cache behavior, downloads, retries, and debugging" title="Direct link to Cache behavior, downloads, retries, and debugging" translate="no">​</a></h3>
+<p>CLI options and API parameters take precedence over environment variables and Java properties.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Setting</th><th>Environment variable</th><th>Java property</th><th>Default</th><th>Notes</th></tr></thead><tbody><tr><td>Cache policy / mode</td><td><code>COURSIER_MODE</code></td><td><code>coursier.mode</code></td><td><code>update-changing,missing</code></td><td>CLI: <code>-m</code> / <code>--mode</code> (e.g. <code>offline</code>, <code>force</code>)</td></tr><tr><td>Changing artifact <a class="" href="/docs/next/ttl">TTL</a></td><td><code>COURSIER_TTL</code></td><td><code>coursier.ttl</code></td><td><code>24 hours</code></td><td>CLI: <code>-l</code> / <code>--ttl</code>; accepts <code>0s</code>, <code>Inf</code>, etc.</td></tr><tr><td>Checksums</td><td><code>COURSIER_CHECKSUMS</code></td><td><code>coursier.checksums</code></td><td><code>SHA-1,none</code></td><td>CLI: <code>--checksum</code>; comma-separated list</td></tr><tr><td>HTTP connect timeout</td><td><code>COURSIER_CONNECT_TIMEOUT</code></td><td><code>coursier.connect-timeout</code></td><td><code>30 s</code></td><td><code>0</code> or <code>Inf</code> disables</td></tr><tr><td>HTTP read timeout</td><td><code>COURSIER_READ_TIMEOUT</code></td><td><code>coursier.read-timeout</code></td><td><code>1 min</code></td><td><code>0</code> or <code>Inf</code> disables</td></tr><tr><td>Parallel downloads</td><td>—</td><td><code>coursier.parallel-download-count</code></td><td><code>6</code></td><td>Used by API and bootstrap launchers; CLI uses <code>-n</code> / <code>--parallel</code> (default <code>6</code>)</td></tr><tr><td>Max HTTP redirects</td><td>—</td><td><code>coursier.http.maxRedirects</code>, then <code>http.maxRedirects</code></td><td><code>20</code></td><td>—</td></tr><tr><td><code>User-Agent</code> header</td><td>—</td><td><code>coursier.http.agent</code></td><td><code>Coursier/2.1 (+https://github.com/coursier)</code></td><td>CLI: <code>--user-agent</code>; <code>CI</code> adds <code>ci</code>, CLI adds <code>cli</code></td></tr><tr><td><a class="" href="/docs/next/other-retries">Retries and rate limiting</a></td><td><code>COURSIER_MAX_HTTP_RETRY_AFTER</code>, <code>COURSIER_MAX_THROTTLE_WAIT</code></td><td><code>coursier.exception-retry</code>, <code>coursier.max-http-retry-after</code>, <code>coursier.max-throttle-wait</code>, backoff &amp; unreachable-host properties</td><td>See <a class="" href="/docs/next/other-retries">Retries and rate limiting</a></td><td><code>CI</code> raises rate-limit wait defaults; CLI: <code>--retry-count</code></td></tr><tr><td>Archive extraction / integrity limits</td><td><code>COURSIER_ARCHIVE_MAX_SIZE</code>, <code>COURSIER_ARCHIVE_MAX_ENTRIES</code></td><td><code>coursier.archive.max-size</code>, <code>coursier.archive.max-entries</code></td><td><code>8G</code>, <code>1000000</code></td><td><code>0</code> disables; size accepts <code>K</code>, <code>M</code>, <code>G</code>, <code>T</code></td></tr><tr><td>Remote cache server</td><td><code>COURSIER_CACHE_SERVER</code>, <code>COURSIER_CACHE_SERVER_USER</code>, <code>COURSIER_CACHE_SERVER_PASSWORD</code></td><td><code>coursier.cache.server</code>, <code>coursier.cache.server.user</code>, <code>coursier.cache.server.password</code></td><td>(unset)</td><td>—</td></tr><tr><td>HTTP &amp; auth debugging</td><td><code>COURSIER_HTTP_DEBUG</code></td><td><code>coursier.http.debug</code></td><td>off</td><td><code>true</code> / <code>1</code> / <code>enable</code> / <code>enabled</code> logs requests on stderr</td></tr><tr><td>Proxy setup debugging</td><td>—</td><td><code>cs.proxy-setup.debug</code></td><td>off</td><td><code>true</code> logs <code>SetupProxy</code> actions on stderr</td></tr><tr><td>Terminal progress &amp; color</td><td><code>COURSIER_PROGRESS</code>, <code>COURSIER_NO_TERM</code>, <code>CI</code>, <code>INSIDE_EMACS</code></td><td>—</td><td>auto-detected</td><td><code>COURSIER_PROGRESS</code> (<code>true</code>/<code>1</code>/<code>enable</code> or <code>false</code>/<code>0</code>/<code>disable</code>) overrides <code>COURSIER_NO_TERM</code>; <code>CI</code> and <code>INSIDE_EMACS</code> disable ANSI output</td></tr><tr><td>Experimental CLI commands</td><td><code>COURSIER_EXPERIMENTAL</code></td><td><code>coursier.experimental</code></td><td>off</td><td><code>1</code> or <code>true</code> enables hidden experimental commands</td></tr><tr><td>Windows JNI</td><td><code>COURSIER_JNI</code></td><td><code>coursier.jni</code></td><td>auto-detected</td><td><code>force</code> or <code>false</code> (Windows only)</td></tr></tbody></table>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="application-channels-cli">Application channels (CLI)<a href="#application-channels-cli" class="hash-link" aria-label="Direct link to Application channels (CLI)" title="Direct link to Application channels (CLI)" translate="no">​</a></h3>
+<p>When resolving app descriptors (<code>cs install</code>, <code>cs launch</code>, <code>cs bootstrap</code>, <code>cs resolve</code>, <code>cs fetch</code>,
+<code>cs search</code>, <code>cs setup</code>), channels are tried in this order:</p>
+<ol>
+<li class="">Channels passed with <code>--channel</code></li>
+<li class="">Channels read from non-hidden files under <code>&lt;config-dir&gt;/channels/</code> (managed with <code>cs channel</code>).
+Pass <code>--file-channels=false</code> to ignore these files.</li>
+<li class="">The built-in default channel (disable with <code>--default-channels=false</code> or a <code>!</code> prefix on
+<code>--channel</code>)</li>
+<li class="">The contrib channel, only when <code>--contrib</code> is passed</li>
+</ol>
+<h2 class="anchor anchorTargetStickyNavbar_Vzrq" id="disabling-configuration-files">Disabling configuration files<a href="#disabling-configuration-files" class="hash-link" aria-label="Direct link to Disabling configuration files" title="Direct link to Disabling configuration files" translate="no">​</a></h2>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="maven-settingsxml">Maven <code>settings.xml</code><a href="#maven-settingsxml" class="hash-link" aria-label="Direct link to maven-settingsxml" title="Direct link to maven-settingsxml" translate="no">​</a></h3>
+<ul>
+<li class="">
+<p><strong>To disable Maven mirrors</strong>: set <code>COURSIER_MAVEN_SETTINGS=false</code> (also accepts <code>off</code> or <code>0</code>) or
+<code>-Dcoursier.maven-settings=false</code>. In the Scala API, <code>Resolve().noMirrors</code> ignores all mirror
+sources.</p>
+</li>
+<li class="">
+<p><strong>To disable Maven proxy settings</strong> (for the CLI, bootstrap launchers, or <code>SetupProxy</code>):
+<code>COURSIER_MAVEN_SETTINGS=false</code> does <strong>not</strong> affect proxy setup. Point <code>CS_MAVEN_HOME</code> (or
+<code>-Dcs.maven.home=…</code>) at an empty or nonexistent directory instead:</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token assign-left variable" style="color:#36acaa">CS_MAVEN_HOME</span><span class="token operator" style="color:#393A34">=</span><span class="token plain">/nonexistent cs …</span><br></div></code></pre></div></div>
+</li>
+<li class="">
+<p><strong>To ignore Maven <code>settings.xml</code> completely</strong> (both mirrors and proxies), set both:</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token assign-left variable" style="color:#36acaa">COURSIER_MAVEN_SETTINGS</span><span class="token operator" style="color:#393A34">=</span><span class="token plain">false </span><span class="token assign-left variable" style="color:#36acaa">CS_MAVEN_HOME</span><span class="token operator" style="color:#393A34">=</span><span class="token plain">/nonexistent cs …</span><br></div></code></pre></div></div>
+</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="scala-cli-configjson">Scala CLI <code>config.json</code><a href="#scala-cli-configjson" class="hash-link" aria-label="Direct link to scala-cli-configjson" title="Direct link to scala-cli-configjson" translate="no">​</a></h3>
+<p>There is no dedicated boolean flag such as <code>SCALA_CLI_CONFIG=false</code>. To ignore the Scala CLI config
+file, point <code>SCALA_CLI_CONFIG</code> (or <code>-Dscala-cli.config=…</code>) at a path that <strong>does not exist</strong> —
+coursier treats a missing config file as empty:</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token assign-left variable" style="color:#36acaa">SCALA_CLI_CONFIG</span><span class="token operator" style="color:#393A34">=</span><span class="token plain">/nonexistent/config.json cs …</span><br></div></code></pre></div></div>
+<p>Do <strong>not</strong> point <code>SCALA_CLI_CONFIG</code> at <code>/dev/null</code>: because <code>/dev/null</code> exists and is empty rather
+than valid JSON, opening it fails with a JSON parse error. (If you need an existing file, an empty
+JSON object <code>{}</code> works.)</p>
+<p>You can also bypass individual settings without disabling the whole file:</p>
+<ul>
+<li class="">Repositories: <code>--no-default</code> (CLI) or <code>Resolve().withRepositories(…)</code> (API)</li>
+<li class="">Credentials: <code>--use-env-credentials=false</code> (CLI) or <code>FileCache().noCredentials</code> (API)</li>
+<li class="">Mirrors: <code>Resolve().noMirrors</code> (API)</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="coursiers-own-config-directory">Coursier&#x27;s own config directory<a href="#coursiers-own-config-directory" class="hash-link" aria-label="Direct link to Coursier&#x27;s own config directory" title="Direct link to Coursier&#x27;s own config directory" translate="no">​</a></h3>
+<p>To ignore <code>credentials.properties</code>, <code>credentials/*.properties</code>, <code>mirror.properties</code>, and
+<code>channels/*</code>, point <code>COURSIER_CONFIG_DIR</code> (or <code>-Dcoursier.config-dir=…</code>) at an empty or nonexistent
+directory:</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token assign-left variable" style="color:#36acaa">COURSIER_CONFIG_DIR</span><span class="token operator" style="color:#393A34">=</span><span class="token plain">/nonexistent cs …</span><br></div></code></pre></div></div>
+<p>Individual parts can also be bypassed:</p>
+<ul>
+<li class="">Credentials: <code>--use-env-credentials=false</code> (CLI) or <code>FileCache().noCredentials</code> (API)</li>
+<li class="">Mirrors: <code>Resolve().noMirrors</code> (API)</li>
+<li class="">Channels: <code>--file-channels=false</code> (CLI)</li>
+</ul>
+<h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="running-isolated-from-all-user-config-files">Running isolated from all user config files<a href="#running-isolated-from-all-user-config-files" class="hash-link" aria-label="Direct link to Running isolated from all user config files" title="Direct link to Running isolated from all user config files" translate="no">​</a></h3>
+<p>To run a command without picking up any user-level configuration files (useful in CI, scripts, or
+when debugging):</p>
+<div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token assign-left variable" style="color:#36acaa">COURSIER_CONFIG_DIR</span><span class="token operator" style="color:#393A34">=</span><span class="token plain">/nonexistent </span><span class="token punctuation" style="color:#393A34">\</span><span class="token plain"></span><br></div><div class="token-line" style="color:#393A34"><span class="token plain"></span><span class="token assign-left variable" style="color:#36acaa">SCALA_CLI_CONFIG</span><span class="token operator" style="color:#393A34">=</span><span class="token plain">/nonexistent/config.json </span><span class="token punctuation" style="color:#393A34">\</span><span class="token plain"></span><br></div><div class="token-line" style="color:#393A34"><span class="token plain"></span><span class="token assign-left variable" style="color:#36acaa">COURSIER_MAVEN_SETTINGS</span><span class="token operator" style="color:#393A34">=</span><span class="token plain">false </span><span class="token punctuation" style="color:#393A34">\</span><span class="token plain"></span><br></div><div class="token-line" style="color:#393A34"><span class="token plain"></span><span class="token assign-left variable" style="color:#36acaa">CS_MAVEN_HOME</span><span class="token operator" style="color:#393A34">=</span><span class="token plain">/nonexistent </span><span class="token punctuation" style="color:#393A34">\</span><span class="token plain"></span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">cs …</span><br></div></code></pre></div></div>
+<p>Add <code>COURSIER_CACHE=$(mktemp -d)</code> if you also want a fresh cache, and pass <code>--no-default</code> /
+<code>--use-env-credentials=false</code> if other <code>COURSIER_*</code> variables might already be set in the
+environment.</p></div><footer class="theme-doc-footer docusaurus-mt-lg"><div class="row margin-top--sm theme-doc-footer-edit-meta-row"><div class="col noPrint_WFHX"><a href="https://github.com/coursier/coursier/edit/main/doc/docs/other-configuration.md" target="_blank" rel="noopener noreferrer" class="theme-edit-this-page"><svg fill="currentColor" height="20" width="20" viewBox="0 0 40 40" class="iconEdit_Z9Sw" aria-hidden="true"><g><path d="m34.5 11.7l-3 3.1-6.3-6.3 3.1-3q0.5-0.5 1.2-0.5t1.1 0.5l3.9 3.9q0.5 0.4 0.5 1.1t-0.5 1.2z m-29.5 17.1l18.4-18.5 6.3 6.3-18.4 18.4h-6.3v-6.2z"></path></g></svg>Edit this page</a></div><div class="col lastUpdated_JAkA"></div></div></footer></article><nav class="docusaurus-mt-lg pagination-nav" aria-label="Docs pages"><a class="pagination-nav__link pagination-nav__link--prev" href="/docs/next/java-api"><div class="pagination-nav__sublabel">Previous</div><div class="pagination-nav__label">Java API</div></a><a class="pagination-nav__link pagination-nav__link--next" href="/docs/next/other-retries"><div class="pagination-nav__sublabel">Next</div><div class="pagination-nav__label">Retries and rate limiting</div></a></nav></div></div><div class="col col--3"><div class="tableOfContents_bqdL thin-scrollbar theme-doc-toc-desktop"><ul class="table-of-contents table-of-contents__left-border"><li><a href="#configuration-files" class="table-of-contents__link toc-highlight">Configuration files</a></li><li><a href="#environment-variables-and-java-properties" class="table-of-contents__link toc-highlight">Environment variables and Java properties</a></li><li><a href="#precedence-by-area" class="table-of-contents__link toc-highlight">Precedence by area</a><ul><li><a href="#repositories" class="table-of-contents__link toc-highlight">Repositories</a></li><li><a href="#repository-mirrors" class="table-of-contents__link toc-highlight">Repository mirrors</a></li><li><a href="#credentials" class="table-of-contents__link toc-highlight">Credentials</a></li><li><a href="#http-and-https-proxy" class="table-of-contents__link toc-highlight">HTTP and HTTPS proxy</a></li><li><a href="#directories-and-cache-locations" class="table-of-contents__link toc-highlight">Directories and cache locations</a></li><li><a href="#cache-behavior-downloads-retries-and-debugging" class="table-of-contents__link toc-highlight">Cache behavior, downloads, retries, and debugging</a></li><li><a href="#application-channels-cli" class="table-of-contents__link toc-highlight">Application channels (CLI)</a></li></ul></li><li><a href="#disabling-configuration-files" class="table-of-contents__link toc-highlight">Disabling configuration files</a><ul><li><a href="#maven-settingsxml" class="table-of-contents__link toc-highlight">Maven <code>settings.xml</code></a></li><li><a href="#scala-cli-configjson" class="table-of-contents__link toc-highlight">Scala CLI <code>config.json</code></a></li><li><a href="#coursiers-own-config-directory" class="table-of-contents__link toc-highlight">Coursier&#39;s own config directory</a></li><li><a href="#running-isolated-from-all-user-config-files" class="table-of-contents__link toc-highlight">Running isolated from all user config files</a></li></ul></li></ul></div></div></div></div></main></div></div></div><footer class="theme-layout-footer footer footer--dark"><div class="container container-fluid"><div class="row footer__links"><div class="theme-layout-footer-column col footer__col"><div class="footer__title">Docs</div><ul class="footer__items clean-list"><li class="footer__item"><a class="footer__link-item" href="/docs/overview">Overview</a></li><li class="footer__item"><a class="footer__link-item" href="/docs/cli-installation">Install CLI</a></li><li class="footer__item"><a class="footer__link-item" href="/docs/sbt-coursier">Setup sbt</a></li><li class="footer__item"><a class="footer__link-item" href="/docs/api">Use the API</a></li></ul></div><div class="theme-layout-footer-column col footer__col"><div class="footer__title">Community</div><ul class="footer__items clean-list"><li class="footer__item"><a href="https://gitter.im/coursier/coursier" target="_blank" rel="noopener noreferrer" class="footer__link-item">Gitter<svg width="13.5" height="13.5" aria-label="(opens in new tab)" class="iconExternalLink_nPIU"><use href="#theme-svg-external-link"></use></svg></a></li><li class="footer__item"><a href="https://github.com/coursier/coursier" target="_blank" rel="noopener noreferrer" class="footer__link-item">GitHub<svg width="13.5" height="13.5" aria-label="(opens in new tab)" class="iconExternalLink_nPIU"><use href="#theme-svg-external-link"></use></svg></a></li></ul></div></div><div class="footer__bottom text--center"><div class="footer__copyright">Copyright © 2026 coursier contributors</div></div></div></footer></div>
+</body>
+</html>
