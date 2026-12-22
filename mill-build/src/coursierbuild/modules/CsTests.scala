@@ -16,5 +16,12 @@ trait CsTests extends TestModule with JavaModule {
   )
   def testFramework = "utest.runner.Framework"
 
+  // The CI sets COURSIER_REPOSITORIES (to use a mirror of Maven Central), but the tests check
+  // the default repositories (Maven Central) in many places. An empty value is ignored by
+  // coursier, like an unset variable, and gets inherited by the processes the tests run.
+  def forkEnv = Task {
+    super.forkEnv() ++ Seq("COURSIER_REPOSITORIES" -> "")
+  }
+
   def defaultTask() = super[TestModule].defaultTask()
 }

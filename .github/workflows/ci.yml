@@ -20,6 +20,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+# Repositories coursier uses by default, in Mill and in the coursier instances the jobs run:
+# the local Ivy repository first (for what the jobs publish locally), then the Google Cloud
+# Storage mirror of Maven Central, and Maven Central itself, should the mirror lack something.
+env:
+  COURSIER_REPOSITORIES: "ivy2Local|gcs|central"
+
 # Caches (coursier/cache-action): the repository only gets 10 GB of them, and a single job
 # caches 0.5 to 2.7 GB. So there is one cache per runner OS and architecture rather than per
 # job, written by a single job on main, and only read by the other jobs and the other runs
