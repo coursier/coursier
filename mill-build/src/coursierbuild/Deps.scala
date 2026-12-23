@@ -113,7 +113,8 @@ object Deps {
   def undertow = mvn"io.undertow:undertow-core:2.4.4.Final"
   def ujson    = mvn"com.lihaoyi::ujson:4.4.3"
   def utest    = mvn"com.lihaoyi::utest::0.9.5"
-  def versions = mvn"io.get-coursier::versions::0.7.0"
+  // A timestamped snapshot, from central:maven-snapshots (see CsScalaModule#repositories)
+  def versions = mvn"io.get-coursier::versions::0.7.1-20261221.200100-8"
   // plexus-archiver pulls it with the runtime scope, so only at run time: tests creating xz
   // archives need it at compile time, keep the version in sync with plexus-archiver's
   def xz      = mvn"org.tukaani:xz:1.13"
