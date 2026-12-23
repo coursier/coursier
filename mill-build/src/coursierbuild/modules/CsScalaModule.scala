@@ -34,6 +34,8 @@ trait CsScalaModule extends ScalaModule with CoursierJavaModule with ScalafixMod
     if (scalaVersion().startsWith("3.") && jvmRelease.toInt < 17) "17"
     else jvmRelease
   }
+  // for the coursier-versions snapshot, see Deps.versions
+  def repositories = super.repositories() ++ Seq("central:maven-snapshots")
   // Scalafix finds .scalafix.conf by itself when no config is passed, but Mill doesn't track
   // that, so that selective execution wouldn't re-run `fix` when it changes
   def scalafixConfigFile = Task.Source(BuildCtx.workspaceRoot / ".scalafix.conf")

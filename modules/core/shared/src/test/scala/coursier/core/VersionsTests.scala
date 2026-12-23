@@ -52,6 +52,28 @@ object VersionsTests extends TestSuite {
       }
     }
 
+    test("latest_release") {
+      test("should ignore snapshots, timestamped ones included") {
+        val v = Versions(
+          Version0("1.1-20261215.212324-6"),
+          Version0(""),
+          List(
+            Version0("1.1-20261215.212324-6"),
+            Version0("1.1-SNAPSHOT"),
+            Version0("1.0.2"),
+            Version0("1.0.1")
+          ),
+          None
+        )
+        val candidates = v.candidates(Latest0.Release).toSeq
+        val expected = Seq(
+          Version0("1.0.2"),
+          Version0("1.0.1")
+        )
+        assert(candidates == expected)
+      }
+    }
+
   }
 
 }

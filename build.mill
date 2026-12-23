@@ -19,6 +19,7 @@
 
 import com.github.lolgab.mill.mima.{
   DirectMissingMethodProblem,
+  IncompatibleMethTypeProblem,
   IncompatibleResultTypeProblem,
   InterfaceMima,
   MissingClassProblem,
@@ -1038,7 +1039,15 @@ trait Jvm extends CrossSbtModule with CsModule
   // looks up the coursier.jvm package.
   def mimaBinaryIssueFilters = super.mimaBinaryIssueFilters() ++ Seq(
     ProblemFilter.exclude[MissingClassProblem]("coursier.jvm.GraalvmErrnoExtras"),
-    ProblemFilter.exclude[MissingClassProblem]("coursier.jvm.GraalvmUnistdExtras")
+    ProblemFilter.exclude[MissingClassProblem]("coursier.jvm.GraalvmUnistdExtras"),
+    // JvmIndexEntry.version (String) became version0 (coursier.version.Version). Deprecated
+    // shims keep the former constructors, apply methods, version and withVersion, but the
+    // synthetic case class members can't get overloads.
+    ProblemFilter.exclude[IncompatibleMethTypeProblem]("coursier.jvm.JvmIndexEntry.copy"),
+    ProblemFilter.exclude[IncompatibleResultTypeProblem](
+      "coursier.jvm.JvmIndexEntry.copy$default$4"
+    ),
+    ProblemFilter.exclude[IncompatibleResultTypeProblem]("coursier.jvm.JvmIndexEntry._4")
   )
   def moduleDeps = super.moduleDeps ++ Seq(
     coursier.jvm(),
@@ -1328,7 +1337,9 @@ trait Cli extends CsModule
         assembly = assembly,
         // no default repositories: a stale ~/.ivy2/local copy of the same snapshot version
         // (like the one `__.publishLocal` leaves) would shadow the freshly published one
-        repositories = Seq("central", repo.toNIO.toUri.toASCIIString),
+        // (central:maven-snapshots for the coursier-versions snapshot, see Deps.versions)
+        repositories =
+          Seq("central", "central:maven-snapshots", repo.toNIO.toUri.toASCIIString),
         defaultRepositories = false
       ),
       cwd = dest / os.up,

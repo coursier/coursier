@@ -22,7 +22,7 @@ object InMemoryRepository {
                 s"InMemoryRepository dependencies should have an exact version (got ${dep.versionConstraint.asString} for ${dep.module.repr})"
               )
             val version = dep.versionConstraint.preferred.get
-            ((dep.module, version), (new URL(url), version.repr.endsWith("SNAPSHOT")))
+            ((dep.module, version), (new URL(url), version.isSnapshot))
         }
         .toMap,
       None,
