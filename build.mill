@@ -19,6 +19,7 @@
 
 import com.github.lolgab.mill.mima.{
   DirectMissingMethodProblem,
+  IncompatibleMethTypeProblem,
   IncompatibleResultTypeProblem,
   InterfaceMima,
   MissingClassProblem,
@@ -1038,7 +1039,15 @@ trait Jvm extends CrossSbtModule with CsModule
   // looks up the coursier.jvm package.
   def mimaBinaryIssueFilters = super.mimaBinaryIssueFilters() ++ Seq(
     ProblemFilter.exclude[MissingClassProblem]("coursier.jvm.GraalvmErrnoExtras"),
-    ProblemFilter.exclude[MissingClassProblem]("coursier.jvm.GraalvmUnistdExtras")
+    ProblemFilter.exclude[MissingClassProblem]("coursier.jvm.GraalvmUnistdExtras"),
+    // JvmIndexEntry.version (String) became version0 (coursier.version.Version). Deprecated
+    // shims keep the former constructors, apply methods, version and withVersion, but the
+    // synthetic case class members can't get overloads.
+    ProblemFilter.exclude[IncompatibleMethTypeProblem]("coursier.jvm.JvmIndexEntry.copy"),
+    ProblemFilter.exclude[IncompatibleResultTypeProblem](
+      "coursier.jvm.JvmIndexEntry.copy$default$4"
+    ),
+    ProblemFilter.exclude[IncompatibleResultTypeProblem]("coursier.jvm.JvmIndexEntry._4")
   )
   def moduleDeps = super.moduleDeps ++ Seq(
     coursier.jvm(),

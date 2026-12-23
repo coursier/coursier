@@ -3,6 +3,7 @@ package coursier.jvm
 import java.nio.charset.StandardCharsets
 
 import coursier.cache.ArchiveType
+import coursier.version.Version
 import utest._
 
 object JvmIndexTests extends TestSuite {
@@ -27,11 +28,32 @@ object JvmIndexTests extends TestSuite {
       )
 
       val entry192 =
-        JvmIndexEntry(os, arch, "foo", "19.1.2", ArchiveType.Zip, "https://foo.com/jdk-19.1.2.zip")
+        JvmIndexEntry(
+          os,
+          arch,
+          "foo",
+          Version("19.1.2"),
+          ArchiveType.Zip,
+          "https://foo.com/jdk-19.1.2.zip"
+        )
       val entry193 =
-        JvmIndexEntry(os, arch, "foo", "19.1.3", ArchiveType.Zip, "https://foo.com/jdk-19.1.3.zip")
+        JvmIndexEntry(
+          os,
+          arch,
+          "foo",
+          Version("19.1.3"),
+          ArchiveType.Zip,
+          "https://foo.com/jdk-19.1.3.zip"
+        )
       val entry194 =
-        JvmIndexEntry(os, arch, "foo", "19.1.4", ArchiveType.Zip, "https://foo.com/jdk-19.1.4.zip")
+        JvmIndexEntry(
+          os,
+          arch,
+          "foo",
+          Version("19.1.4"),
+          ArchiveType.Zip,
+          "https://foo.com/jdk-19.1.4.zip"
+        )
 
       test {
         val res      = index.lookup("foo", "19.1", os = Some(os), arch = Some(arch))
@@ -75,7 +97,7 @@ object JvmIndexTests extends TestSuite {
         os,
         arch,
         "openfoo",
-        "1.19-1",
+        Version("1.19-1"),
         ArchiveType.Zip,
         "https://openfoo.com/jdk-19.1.zip"
       )
@@ -83,7 +105,7 @@ object JvmIndexTests extends TestSuite {
         os,
         arch,
         "openfoo",
-        "1.19-2",
+        Version("1.19-2"),
         ArchiveType.Zip,
         "https://openfoo.com/jdk-19.2.zip"
       )
@@ -91,7 +113,7 @@ object JvmIndexTests extends TestSuite {
         os,
         arch,
         "openfoo",
-        "1.20-1",
+        Version("1.20-1"),
         ArchiveType.Zip,
         "https://openfoo.com/jdk-20.1.zip"
       )
@@ -99,7 +121,7 @@ object JvmIndexTests extends TestSuite {
         os,
         arch,
         "openfoo",
-        "1.20-2",
+        Version("1.20-2"),
         ArchiveType.Zip,
         "https://openfoo.com/jdk-20.2.zip"
       )
@@ -187,18 +209,18 @@ object JvmIndexTests extends TestSuite {
             os,
             arch,
             "foo",
-            "21.0.1",
+            Version("21.0.1"),
             ArchiveType.Tgz,
             tgzUrl,
             Map("sha256" -> "abcd", "md5" -> "ef01")
           ),
-          JvmIndexEntry(os, arch, "foo", "21.0.2", ArchiveType.Zip, zipUrl),
+          JvmIndexEntry(os, arch, "foo", Version("21.0.2"), ArchiveType.Zip, zipUrl),
           // 21.0.3 is ignored: archive type can't be deduced from its URL
           JvmIndexEntry(
             os,
             arch,
             "foo",
-            "21.0.4",
+            Version("21.0.4"),
             ArchiveType.Txz,
             "https://foo.com/jdk-21.0.4.tar.xz"
           )
@@ -216,8 +238,8 @@ object JvmIndexTests extends TestSuite {
           arch
         ).fold(throw _, identity)
         val expected = Right(Seq(
-          JvmIndexEntry(os, arch, "foo", "21.0.1", ArchiveType.Tgz, tgzUrl),
-          JvmIndexEntry(os, arch, "foo", "21.0.2", ArchiveType.Zip, zipUrl)
+          JvmIndexEntry(os, arch, "foo", Version("21.0.1"), ArchiveType.Tgz, tgzUrl),
+          JvmIndexEntry(os, arch, "foo", Version("21.0.2"), ArchiveType.Zip, zipUrl)
         ))
         assert(entries(index) == expected)
       }
@@ -231,7 +253,7 @@ object JvmIndexTests extends TestSuite {
           "other-arch"
         ).fold(throw _, identity)
         val expected = Right(Seq(
-          JvmIndexEntry(os, arch, "foo", "1.21.0.1", ArchiveType.Tgz, tgzUrl)
+          JvmIndexEntry(os, arch, "foo", Version("1.21.0.1"), ArchiveType.Tgz, tgzUrl)
         ))
         assert(entries(index) == expected)
       }

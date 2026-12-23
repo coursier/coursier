@@ -46,7 +46,7 @@ import scala.concurrent.duration.Duration
       }
 
   def getIfInstalled(entry: JvmIndexEntry): Task[Option[File]] = {
-    val artifact = Artifact(entry.url).copy(changing = entry.version.endsWith("SNAPSHOT"))
+    val artifact = Artifact(entry.url).copy(changing = entry.version0.isSnapshot)
     getIfInstalled(artifact)
   }
 
@@ -69,7 +69,7 @@ import scala.concurrent.duration.Duration
     entry: JvmIndexEntry,
     logger: Option[JvmCacheLogger]
   ): Task[File] = {
-    val artifact = Artifact(entry.url).copy(changing = entry.version.endsWith("SNAPSHOT"))
+    val artifact = Artifact(entry.url).copy(changing = entry.version0.isSnapshot)
     JvmCache.checksumToCheck(entry.checksums) match {
       case None => get(artifact, logger)
       case Some((sumType, expected)) =>

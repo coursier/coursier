@@ -5,6 +5,7 @@ import coursier.cache.loggers.ProgressBarRefreshDisplay
 import coursier.install.{AppDescriptor, InstallDir}
 import coursier.install.error.DownloadError
 import coursier.util.{Artifact, Task}
+import coursier.version.Version
 
 import java.io.File
 import java.nio.file.Files
@@ -156,11 +157,13 @@ object PrebuiltApp {
     preferPrebuilt: Boolean
   ): Option[Seq[(Artifact, Option[(ArchiveType, Option[String])])]] = {
 
-    def mainVersionsIterator(): Iterator[String] = {
+    def mainVersionsIterator(): Iterator[Version] = {
       val it0 = desc.candidateMainVersions(cache, verbosity)
       val it =
-        if (it0.hasNext) it0.map(_.asString)
-        else desc.mainVersionOpt.iterator.map(_.asString)
+        if (it0.hasNext) it0
+        else
+          // the version constraint string itself if it's not a plain version, as before
+          desc.mainVersionOpt.iterator.map(c => c.preferred.getOrElse(Version(c.asString)))
       // check the latest 5 versions if preferPrebuilt is true
       // FIXME Don't hardcode that number?
       it.take(if (preferPrebuilt) 5 else 1)
@@ -191,9 +194,9 @@ object PrebuiltApp {
 
       val artifactsIt = for {
         version <- mainVersionsIterator()
-        isSnapshot = version.endsWith("SNAPSHOT")
+        isSnapshot = version.isSnapshot
         baseUrl0 = pattern
-          .replace("${version}", version)
+          .replace("${version}", version.asString)
           .replace("${platform}", platform.getOrElse(""))
         (baseUrl, archiveTypeAndPathOpt) = urlArchiveType(baseUrl0)
         ext <-

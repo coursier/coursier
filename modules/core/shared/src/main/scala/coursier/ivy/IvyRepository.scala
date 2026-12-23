@@ -175,7 +175,7 @@ import dataclass.{data, since}
         case (p, url) =>
           var artifact = artifactFor(
             url,
-            changing = changingOpt.getOrElse(IvyRepository.isSnapshot(project.version0.asString))
+            changing = changingOpt.getOrElse(project.version0.isSnapshot)
           )
 
           if (withChecksums)
@@ -262,7 +262,7 @@ import dataclass.{data, since}
       case Some((listingUrl, l)) if l.nonEmpty =>
         val latest = l.max
         val release = {
-          val l0 = l.filter(!_.repr.endsWith("SNAPSHOT"))
+          val l0 = l.filterNot(_.isSnapshot)
           if (l0.isEmpty) Version.zero
           else l0.max
         }
@@ -295,7 +295,7 @@ import dataclass.{data, since}
       } yield {
         var artifact = artifactFor(
           url,
-          changing = changingOpt.getOrElse(IvyRepository.isSnapshot(version.asString))
+          changing = changingOpt.getOrElse(version.isSnapshot)
         )
 
         if (withChecksums)
@@ -357,8 +357,9 @@ import dataclass.{data, since}
 
 object IvyRepository {
 
+  @deprecated("Use coursier.version.Version#isSnapshot instead", "2.1.28")
   def isSnapshot(version: String): Boolean =
-    version.endsWith("SNAPSHOT")
+    Version(version).isSnapshot
 
   def parse(
     pattern: String,

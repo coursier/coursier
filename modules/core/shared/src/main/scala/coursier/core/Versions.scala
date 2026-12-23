@@ -67,10 +67,10 @@ import dataclass.data
   }
   private def latestReleaseCandidates(): Iterator[Version0] = {
 
-    val latestOpt  = Some(latest0).filter(_.repr.nonEmpty).filter(!_.repr.endsWith("SNAPSHOT"))
+    val latestOpt  = Some(latest0).filter(_.repr.nonEmpty).filterNot(_.isSnapshot)
     val releaseOpt = Some(release0).filter(_.repr.nonEmpty)
     def latestFromAvailable = available0
-      .filter(!_.repr.endsWith("SNAPSHOT"))
+      .filterNot(_.isSnapshot)
       .filter(v => !releaseOpt.contains(v))
       .filter(v => !latestOpt.contains(v))
       .sorted
@@ -83,7 +83,7 @@ import dataclass.data
   private def latestStableCandidates(): Iterator[Version0] = {
 
     def isStable(ver: Version0): Boolean =
-      !ver.repr.endsWith("SNAPSHOT") &&
+      !ver.isSnapshot &&
       !ver.repr.exists(_.isLetter) &&
       ver
         .repr

@@ -10,6 +10,7 @@ import coursier.env.EnvironmentUpdate
 import coursier.jvm.util.CommandOutput
 import coursier.internal.InMemoryCache
 import coursier.util.{Artifact, EitherT, Sync, Task}
+import coursier.version.Version
 import utest._
 
 import scala.concurrent.ExecutionContext
@@ -320,7 +321,7 @@ object JavaHomeTests extends TestSuite {
         home.get("the-jdk:1.1").unsafeRun(wrapExceptions = true) // install 1.1
 
         val entries = index.lookup("the-jdk", "1", Some("the-os"), Some("the-arch"))
-        assert(entries.exists(_.last.version == "1.2"))
+        assert(entries.exists(_.last.version0 == Version("1.2")))
 
         val ifInstalled =
           home.getWithIsSystemIfInstalled("the-jdk:1").unsafeRun(wrapExceptions = true)

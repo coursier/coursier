@@ -419,11 +419,11 @@ object JvmIndex {
     def fromVersionConstraint(
       versionIndex: Map[String, String],
       version: String
-    ): Either[String, Seq[(String, String)]] =
+    ): Either[String, Seq[(Version, String)]] =
       Latest(version) match {
         case Some(_) =>
           // TODO Filter versions depending on latest kind
-          Right(versionIndex.toVector.sortBy { case (v, _) => Version(v) })
+          Right(versionIndex.toVector.map { case (v, url) => (Version(v), url) }.sortBy(_._1))
         case None =>
           val maybeConstraint = Some(VersionParse.versionConstraint(version))
             .filter(c => c.isValid && c.preferred.isEmpty)
@@ -443,7 +443,7 @@ object JvmIndex {
               val map =
                 if (preferredInInterval.isEmpty) inInterval
                 else preferredInInterval
-              val retained = map.toVector.sortBy { case (v, _) => Version(v) }
+              val retained = map.toVector.map { case (v, url) => (Version(v), url) }.sortBy(_._1)
               Right(retained)
             }
           }
@@ -468,7 +468,7 @@ object JvmIndex {
           version
       retainedVersionUrlDescriptor <- versionIndex
         .get(version0)
-        .map(url => Right(Seq((version0, url))))
+        .map(url => Right(Seq((Version(version0), url))))
         .getOrElse(fromVersionConstraint(versionIndex, version0))
       // (retainedVersion, urlDescriptor) = retainedVersionUrlDescriptor
       entries <- retainedVersionUrlDescriptor

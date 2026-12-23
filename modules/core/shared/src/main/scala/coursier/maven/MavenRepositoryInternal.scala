@@ -131,7 +131,7 @@ private[coursier] class MavenRepositoryInternal(
   def projectArtifact(path: Seq[String], version: Version): Artifact =
     artifactWithDefaultChecksumsAndSignature(
       urlFor(path),
-      changing = changing.getOrElse(isSnapshot(version)),
+      changing = changing.getOrElse(version.isSnapshot),
       optional = false
     )
 
@@ -360,7 +360,7 @@ private[coursier] class MavenRepositoryInternal(
   )(implicit F: Monad[F]): EitherT[F, String, Project] = {
     val urlPrefix = moduleVersionUrlPrefix(module, version)
     val fileBase  = s"$moduleNameInFileName-${versioningValue.getOrElse(version).asString}."
-    val changing0 = changing.getOrElse(isSnapshot(version))
+    val changing0 = changing.getOrElse(version.isSnapshot)
     def baseModuleArtifact =
       artifactWithDefaultChecksumsAndSignature(
         urlPrefix + fileBase + "module",
@@ -516,7 +516,7 @@ private[coursier] class MavenRepositoryInternal(
       .toMap
 
     val urlPrefix = moduleVersionUrlPrefix(dependency.module, project.actualVersion0)
-    val changing0 = changing.getOrElse(isSnapshot(project.actualVersion0))
+    val changing0 = changing.getOrElse(project.actualVersion0.isSnapshot)
     val projName  = project.module.name.value
     val actualVer = project.actualVersion0
 
@@ -730,8 +730,6 @@ private[coursier] class MavenRepositoryInternal(
 }
 
 private[coursier] object MavenRepositoryInternal {
-  val SnapshotTimestamp = "(.*-)?[0-9]{8}\\.[0-9]{6}-[0-9]+".r
-
   // Parsing a POM is a pure function of its content, and the same content is routinely
   // parsed several times in a same JVM (parent POMs and BOMs in particular). Softly
   // referenced keys let the entries be dropped upon memory pressure.
@@ -799,31 +797,15 @@ private[coursier] object MavenRepositoryInternal {
       }.map(_.reverse)
   }
 
-  private def mightBeSnapshotTimestamp(s: String): Boolean = {
-    val len = s.length
-    if (len < 17) false
-    else {
-      val last = s.charAt(len - 1)
-      last >= '0' && last <= '9' && s.indexOf('.') >= 0 && s.indexOf('-') >= 0
+  def toBaseVersion(version: Version): String =
+    if (version.isSnapshotTimestamp) {
+      // drop the yyyyMMdd.HHmmss-N suffix, like 1.0-20200101.120000-1 -> 1.0-SNAPSHOT
+      val s           = version.repr
+      val buildNumIdx = s.lastIndexOf('-')
+      s.substring(0, buildNumIdx - "yyyyMMdd.HHmmss".length) + "SNAPSHOT"
     }
-  }
-
-  def isSnapshot(version: Version): Boolean = {
-    val s = version.repr
-    s.endsWith("SNAPSHOT") ||
-    (mightBeSnapshotTimestamp(s) && SnapshotTimestamp.pattern.matcher(s).matches())
-  }
-
-  def toBaseVersion(version: Version): String = {
-    val s = version.repr
-    if (!mightBeSnapshotTimestamp(s)) s
     else
-      s match {
-        case SnapshotTimestamp(null) => "SNAPSHOT"
-        case SnapshotTimestamp(base) => base + "SNAPSHOT"
-        case _                       => s
-      }
-  }
+      version.repr
 
   def ivyLikePath(
     org: String,
