@@ -120,6 +120,7 @@ object FileCacheTests extends TestSuite {
 
         val inCache = os.walk(baseDir)
           .filter(os.isFile)
+          .filter(_.last != CacheUsage.markerName)
           .map(p => (p.relativeTo(baseDir).asSubPath, os.read(p)))
           .sortBy(_._1)
         if (expected != inCache) {
