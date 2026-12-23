@@ -390,7 +390,24 @@ jobs:
       env:
         SCALA_VERSION: ${{ matrix.SCALA_VERSION }}
         SELECTIVE_TESTS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-    - run: .github/scripts/selective-tests.sh run "$INTERFACE_TESTS"
+    # TEMPORARY: CompleteTests and VersionsTests hang for minutes on the Scala 2.12 job of the
+    # Scala Native PR. Every minute, have the test JVMs running for more than a minute print a
+    # thread dump (SIGQUIT), that Mill relays to the log with the prefix of their test worker.
+    - run: |
+        (
+          while sleep 60; do
+            for pid in $(pgrep -f mill.javalib.testrunner.entrypoint.MillTestRunnerMain); do
+              elapsed="$(ps -o etimes= -p "$pid" | tr -d ' ' || true)"
+              if [ "${elapsed:-0}" -ge 60 ]; then
+                echo "Thread dump of test JVM $pid, running for ${elapsed}s"
+                kill -QUIT "$pid" || true
+              fi
+            done
+          done
+        ) &
+        watcher=$!
+        trap 'kill "$watcher"' EXIT
+        .github/scripts/selective-tests.sh run "$INTERFACE_TESTS"
       env:
         SCALA_VERSION: ${{ matrix.SCALA_VERSION }}
     - name: Test published dependencies
