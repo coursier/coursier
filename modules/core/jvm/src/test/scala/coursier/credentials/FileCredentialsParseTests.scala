@@ -33,6 +33,21 @@ object FileCredentialsParseTests extends TestSuite {
       assert(parsed == expected)
     }
 
+    test("transparent") {
+      val parsed = FileCredentials.parse(
+        """gh.username=x
+          |gh.password=tok
+          |gh.host=maven.pkg.github.com
+          |gh.transparent=true
+          |""".stripMargin,
+        "test"
+      )
+      val expected = Seq(
+        DirectCredentials("maven.pkg.github.com", "x", "tok").copy(transparent = true)
+      )
+      assert(parsed == expected)
+    }
+
   }
 
 }

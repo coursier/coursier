@@ -1,8 +1,9 @@
 package coursier.tests.parse
 
+import coursier.Repositories
 import coursier.core.Repository
 import coursier.ivy.IvyRepository
-import coursier.maven.MavenRepositoryLike
+import coursier.maven.{MavenRepository, MavenRepositoryLike}
 import coursier.parse._
 import utest._
 
@@ -112,6 +113,26 @@ object RepositoryParserTests extends TestSuite {
       test("releases") {
         val res = RepositoryParser.repository("apache:releases")
         assert(res.exists(isMavenRepo))
+      }
+    }
+
+    test("github") {
+      test("owner and repo") {
+        val res = RepositoryParser.repository("github:coursier/coursier")
+        assert(res == Right(MavenRepository("https://maven.pkg.github.com/coursier/coursier")))
+        assert(res == Right(Repositories.github("coursier", "coursier")))
+      }
+      test("trailing slash") {
+        val res = RepositoryParser.repository("github:almond-sh/almond/")
+        assert(res == Right(MavenRepository("https://maven.pkg.github.com/almond-sh/almond")))
+      }
+      test("no repo") {
+        val res = RepositoryParser.repository("github:coursier")
+        assert(res.isLeft)
+      }
+      test("too many parts") {
+        val res = RepositoryParser.repository("github:coursier/coursier/foo")
+        assert(res.isLeft)
       }
     }
 
