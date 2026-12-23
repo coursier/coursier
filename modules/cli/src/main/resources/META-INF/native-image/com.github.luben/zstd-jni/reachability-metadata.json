@@ -1,7 +1,7 @@
 {
   "comment": [
     "TEMPORARY: remove this file once zstd-jni ships this metadata itself (it does not as of",
-    "1.6.0-1). Same approach as ../../dev.dirs/reachability-metadata.json.",
+    "1.6.0-3). Same approach as ../../dev.dirs/reachability-metadata.json.",
     "",
     "Since 1.5.7-17, zstd-jni is a multi-release JAR: on JDK 22+, its stream classes",
     "(ZstdInputStreamNoFinalizer, ZstdOutputStreamNoFinalizer, the buffer streams) come from",
@@ -41,7 +41,7 @@
     " 27. ZSTD_getDictID_fromFrame, ZSTD_getDictID_fromDict (critical)",
     " 28. ZSTD_getDictID_fromFrame (non-critical)",
     " 29. ZSTD_decompress",
-    " 30. ZDICT_trainFromBuffer",
+    " 30. ZDICT_trainFromBuffer, through zstd_java_trainFromBuffer, which also takes compressionLevel",
     " 31. ZDICT_trainFromBuffer_legacy, which takes ZDICT_legacy_params_t by value",
     " 32. ZSTD_CCtx_loadDictionary_advanced, ZSTD_DCtx_loadDictionary_advanced (critical)",
     "Every handle is built in ZstdBinding's static initializer (which also calls each constant",
@@ -332,6 +332,7 @@
           "size_t",
           "void*",
           "void*",
+          "int",
           "int"
         ]
       },
