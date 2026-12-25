@@ -1,4 +1,4 @@
-//| mill-version: 1.4.1
+//| mill-version: 1.4.2
 //| mill-jvm-version: 21
 //| mill-jvm-opts: ["-Xmx4g"]
 //| bspScriptIgnore: ["*"]
