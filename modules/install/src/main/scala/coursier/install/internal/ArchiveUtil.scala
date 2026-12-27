@@ -1,17 +1,11 @@
 package coursier.install.internal
 
 import coursier.cache.{ArchiveType, UnArchiver}
-import org.apache.commons.compress.archivers.{
-  ArchiveEntry,
-  ArchiveInputStream,
-  ArchiveStreamFactory
-}
-import org.apache.commons.compress.compressors.CompressorStreamFactory
-import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import coursier.cache.internal.PlatformGzip
+import coursier.cache.internal.zip.ZipFile
 
-import java.io.{BufferedInputStream, File, InputStream}
+import java.io.{File, InputStream}
 import java.nio.file.Files
-import java.util.zip.{GZIPInputStream, ZipEntry, ZipFile}
 
 import scala.jdk.CollectionConverters._
 
@@ -22,66 +16,6 @@ object ArchiveUtil {
   // passed explicitly)
   private def limitSize(archive: File, is: InputStream, maxSize: Long): InputStream =
     UnArchiver.limitExtractedSize(archive, is, maxSize)
-
-  private def withCompressedTarArchiveEntriesIterator[T](
-    archive: File,
-    compression: ArchiveType.Tar
-  )(
-    f: Iterator[(ArchiveEntry, InputStream)] => T
-  ): T = {
-
-    val methodOpt = compression match {
-      case ArchiveType.Tar  => None
-      case ArchiveType.Tgz  => Some(CompressorStreamFactory.GZIP)
-      case ArchiveType.Tbz2 => Some(CompressorStreamFactory.BZIP2)
-      case ArchiveType.Txz  => Some(CompressorStreamFactory.XZ)
-      case ArchiveType.Tzst => Some(CompressorStreamFactory.ZSTANDARD)
-    }
-
-    // https://alexwlchan.net/2019/09/unpacking-compressed-archives-in-scala/
-    var fis: InputStream = null
-    try {
-      fis = Files.newInputStream(archive.toPath)
-      val uncompressedInputStream = methodOpt match {
-        case Some(method) =>
-          new CompressorStreamFactory().createCompressorInputStream(
-            method,
-            if (fis.markSupported()) fis
-            else new BufferedInputStream(fis)
-          )
-        case None =>
-          fis
-      }
-      val archiveInputStream: ArchiveInputStream[_ <: ArchiveEntry] =
-        new ArchiveStreamFactory().createArchiveInputStream(
-          if (uncompressedInputStream.markSupported()) uncompressedInputStream
-          else new BufferedInputStream(uncompressedInputStream)
-        )
-
-      // Entries before the wanted one are skipped, not written anywhere: archives with lots of
-      // them only cost CPU time
-      var nextEntryOrNull: ArchiveEntry = null
-
-      val it: Iterator[(ArchiveEntry, InputStream)] =
-        new Iterator[(ArchiveEntry, InputStream)] {
-          def hasNext: Boolean = {
-            if (nextEntryOrNull == null)
-              nextEntryOrNull = archiveInputStream.getNextEntry
-            nextEntryOrNull != null
-          }
-          def next(): (ArchiveEntry, InputStream) = {
-            assert(hasNext)
-            val value: (ArchiveEntry, InputStream) = (nextEntryOrNull, archiveInputStream)
-            nextEntryOrNull = null
-            value
-          }
-        }
-
-      f(it)
-    }
-    finally if (fis != null)
-        fis.close()
-  }
 
   def withFirstFileInCompressedTarArchive[T](
     archive: File,
@@ -94,8 +28,8 @@ object ArchiveUtil {
     compression: ArchiveType.Tar,
     maxSize: Long
   )(f: InputStream => T): T =
-    withCompressedTarArchiveEntriesIterator(archive, compression) { it =>
-      val it0 = it.filter(!_._1.isDirectory).map(_._2)
+    PlatformInstall.withTarEntries(archive, compression) { it =>
+      val it0 = it.collect { case (ent, is) if !ent.isDirectory => is }
       if (it0.hasNext)
         f(limitSize(archive, it0.next(), maxSize))
       else
@@ -117,9 +51,9 @@ object ArchiveUtil {
     pathInArchive: String,
     maxSize: Long
   )(f: InputStream => T): T =
-    withCompressedTarArchiveEntriesIterator(archive, compression) { it =>
+    PlatformInstall.withTarEntries(archive, compression) { it =>
       val it0 = it.collect {
-        case (ent, is) if !ent.isDirectory && ent.getName == pathInArchive =>
+        case (ent, is) if !ent.isDirectory && ent.name == pathInArchive =>
           is
       }
       if (it0.hasNext)
@@ -150,8 +84,8 @@ object ArchiveUtil {
     try {
       fis = Files.newInputStream(file.toPath)
       is = archiveType match {
-        case ArchiveType.Gzip => new GZIPInputStream(fis, 64 * 1024)
-        case ArchiveType.Xz => new XZCompressorInputStream(new BufferedInputStream(fis, 64 * 1024))
+        case ArchiveType.Gzip => PlatformGzip.inputStream(fis, 64 * 1024)
+        case ArchiveType.Xz   => PlatformInstall.xzInputStream(fis)
       }
       f(limitSize(file, is, maxSize))
     }

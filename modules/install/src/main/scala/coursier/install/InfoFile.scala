@@ -2,12 +2,13 @@ package coursier.install
 
 import java.io.{BufferedOutputStream, OutputStream}
 import java.nio.charset.StandardCharsets
-import java.nio.file.attribute.FileTime
 import java.nio.file.{Files, Path}
 import java.time.Instant
-import java.util.zip.{ZipEntry, ZipFile, ZipOutputStream}
+import java.util.zip.{ZipEntry, ZipOutputStream}
 
 import coursier.cache.internal.FileUtil
+import coursier.cache.internal.zip.ZipFile
+import coursier.install.internal.PlatformInstall
 import coursier.launcher.Preamble
 
 import scala.util.control.NonFatal
@@ -140,7 +141,7 @@ object InfoFile {
 
     val lockFileEntry = {
       val e = new ZipEntry(lockFilePath)
-      e.setLastModifiedTime(FileTime.from(currentTime))
+      PlatformInstall.setLastModified(e, currentTime)
       e.setCompressedSize(-1L)
       val content = lock.repr.getBytes(StandardCharsets.UTF_8)
       e -> content
@@ -148,7 +149,7 @@ object InfoFile {
 
     val sharedLockFileEntryOpt = sharedLockOpt.map { lock0 =>
       val e = new ZipEntry(sharedLockFilePath)
-      e.setLastModifiedTime(FileTime.from(currentTime))
+      PlatformInstall.setLastModified(e, currentTime)
       e.setCompressedSize(-1L)
       val content = lock0.repr.getBytes(StandardCharsets.UTF_8)
       e -> content
@@ -156,14 +157,14 @@ object InfoFile {
 
     val descEntry = {
       val e = new ZipEntry(jsonDescFilePath)
-      e.setLastModifiedTime(FileTime.from(currentTime))
+      PlatformInstall.setLastModified(e, currentTime)
       e.setCompressedSize(-1L)
       e -> descRepr
     }
 
     val sourceEntryOpt = sourceReprOpt.map { sourceRepr =>
       val e = new ZipEntry(jsonSourceFilePath)
-      e.setLastModifiedTime(FileTime.from(currentTime))
+      PlatformInstall.setLastModified(e, currentTime)
       e.setCompressedSize(-1L)
       e -> sourceRepr
     }

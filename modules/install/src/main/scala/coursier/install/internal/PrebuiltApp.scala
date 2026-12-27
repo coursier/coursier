@@ -114,10 +114,7 @@ object PrebuiltApp {
   }
 
   private def sslHandshakeFailure(t: Throwable): Boolean =
-    t match {
-      case _: javax.net.ssl.SSLHandshakeException => true
-      case _                                      => false
-    }
+    PlatformInstall.isSslHandshakeFailure(t)
 
   private[coursier] def handleArtifactErrors(
     maybeFile: Either[ArtifactError, File],

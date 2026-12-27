@@ -6,10 +6,11 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, FileSystemException, Path, Paths}
 import java.time.Instant
 import java.util.Locale
-import java.util.zip.{GZIPOutputStream, ZipFile}
+import java.util.zip.GZIPOutputStream
 
 import coursier.cache.{Cache, UnArchiver}
 import coursier.cache.internal.FileUtil
+import coursier.cache.internal.zip.ZipFile
 import coursier.install.error.NotAnApplication
 import coursier.launcher.Preamble
 import coursier.launcher.internal.Windows
