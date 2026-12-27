@@ -6,17 +6,19 @@ import coursier.cli.CoursierCommand
 import coursier.jvm.JvmChannel
 
 object About extends CoursierCommand[AboutOptions] {
-  private def isGraalvmNativeImage: Boolean =
-    sys.props.contains("org.graalvm.nativeimage.imagecode")
+  // GraalVM native image or Scala Native
+  private def isNative: Boolean =
+    sys.props.contains("org.graalvm.nativeimage.imagecode") ||
+    sys.props.get("java.vm.name").contains("Scala Native")
 
   def run(options: AboutOptions, args: RemainingArgs): Unit = {
     val launcherType =
-      if (isGraalvmNativeImage) "native"
+      if (isNative) "native"
       else "jar"
 
     println(s"Launcher type: $launcherType")
 
-    if (!isGraalvmNativeImage) {
+    if (!isNative) {
       val vendorItems =
         sys.props.get("java.vendor").toSeq ++ sys.props.get("java.vendor.version").toSeq
       val vendorPart =

@@ -3,6 +3,7 @@ package coursier.cli.setup
 import java.io.File
 
 import coursier.cache.{Cache, CacheLogger}
+import coursier.cli.jvm.SharedJavaParams
 import coursier.env.{EnvironmentUpdate, ProfileUpdater, WindowsEnvVarUpdater}
 import coursier.jvm.{JvmCacheLogger, JavaHome}
 import coursier.util.Task
@@ -203,6 +204,6 @@ case class MaybeInstallJvm(
 
 object MaybeInstallJvm {
 
-  def headerComment = "JVM installed by coursier"
+  def headerComment = SharedJavaParams.headerComment
 
 }

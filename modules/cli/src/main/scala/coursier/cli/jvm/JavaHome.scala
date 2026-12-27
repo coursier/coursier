@@ -4,7 +4,6 @@ import java.io.File
 
 import caseapp.core.RemainingArgs
 import coursier.cli.{CoursierCommand, CommandGroup}
-import coursier.cli.setup.MaybeInstallJvm
 import coursier.cli.Util.ValidatedExitOnError
 import coursier.env.{EnvironmentUpdate, EnvVarUpdater, ProfileUpdater, WindowsEnvVarUpdater}
 import coursier.jvm.{JvmCache, JvmCacheLogger}
@@ -77,7 +76,7 @@ object JavaHome extends CoursierCommand[JavaHomeOptions] {
         envUpdate,
         params.env.envVarUpdater,
         params.output.verbosity,
-        MaybeInstallJvm.headerComment,
+        SharedJavaParams.headerComment,
         javaHome.managedJvmsDir
       )
       setupTask.unsafeRun(wrapExceptions = true)(using coursierCache.ec)

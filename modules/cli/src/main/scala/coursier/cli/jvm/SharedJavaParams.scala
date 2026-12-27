@@ -85,6 +85,10 @@ final case class SharedJavaParams(
 }
 
 object SharedJavaParams {
+
+  /** Header of the sections that set up a JVM in profile files */
+  def headerComment: String = "JVM installed by coursier"
+
   def apply(options: SharedJavaOptions): ValidatedNel[String, SharedJavaParams] = {
     val jvm = options.jvm.map(_.trim).filter(_.nonEmpty)
     val (allowSystem, requireSystem) = options.systemJvm match {
