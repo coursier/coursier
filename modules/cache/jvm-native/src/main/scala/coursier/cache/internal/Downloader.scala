@@ -15,7 +15,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.TimeUnit.{MILLISECONDS, SECONDS}
 import java.util.concurrent.ExecutorService
-import java.util.zip.GZIPInputStream
 
 import coursier.cache._
 import coursier.cache.net.{
@@ -506,7 +505,7 @@ import scala.util.control.NonFatal
           // already copied into the buffer if the next read throws on a truncated response.
           val in =
             if (Downloader.isGzipEncoded(conn))
-              new GZIPInputStream(conn.getInputStream, bufferSize)
+              PlatformGzip.inputStream(conn.getInputStream, bufferSize)
             else
               conn.getInputStream
 

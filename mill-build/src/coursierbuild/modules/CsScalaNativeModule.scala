@@ -25,6 +25,22 @@ trait CsScalaNativeModule extends ScalaNativeModule with CsScala3Module
       else opts.take(idx) ++ opts.drop(idx + 2)
     opts0 ++ Seq("-source", "3.3")
   }
+
+  /** C sources, compiled and linked along with the Scala ones */
+  def cSources = Task.Sources(os.sub / "src/main/c")
+
+  // Scala Native compiles the C files it finds under scala-native/ in the class path, including in
+  // the JARs of dependencies
+  def resources = Task {
+    val dir = Task.dest / "resources"
+    for {
+      ref <- cSources() if os.exists(ref.path)
+      f   <- os.walk(ref.path) if os.isFile(f)
+    }
+      os.copy(f, dir / "scala-native" / f.relativeTo(ref.path), createFolders = true)
+    super.resources() ++ (if (os.exists(dir)) Seq(PathRef(dir)) else Nil)
+  }
+
   def depManagement = Task {
     super.depManagement() ++
       CsScalaNativeModule.depManagement(scalaVersion(), scalaNativeBinaryVersion())

@@ -138,9 +138,7 @@ object SystemProxyTests extends TestSuite {
             assert(content == "hello")
           }
           finally CacheUrl.closeConn(conn)
-          // the WinHTTP of Wine adds the default port
-          val requestLine = request.headOption.map(_.replace("invalid:80/", "invalid/"))
-          assert(requestLine == Some("GET http://repo.invalid/a HTTP/1.1"))
+          assert(request.headOption == Some("GET http://repo.invalid/a HTTP/1.1"))
         }
       finally server.close()
     }

@@ -205,6 +205,7 @@ Notes:
 - Follow existing `Cross` + shared-source composition patterns.
 - Keep Scala-version logic centralized (typically `mill-build/src/.../Deps.scala`).
 - Avoid hardcoding duplicated version values across files.
+- C sources of Scala Native modules go under `src/main/c` (see `CsScalaNativeModule#cSources`).
 - Keep CI and local command docs aligned when adding top-level tasks.
 
 ## Agent workflow

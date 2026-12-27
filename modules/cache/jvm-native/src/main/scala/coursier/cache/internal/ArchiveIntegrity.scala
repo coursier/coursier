@@ -4,7 +4,7 @@ import java.io.{EOFException, File, FilterInputStream, InputStream}
 import java.math.BigInteger
 import java.nio.file.{Files, NoSuchFileException}
 import java.security.NoSuchAlgorithmException
-import java.util.zip.{GZIPInputStream, ZipException, ZipFile}
+import java.util.zip.{ZipException, ZipFile}
 
 import scala.jdk.CollectionConverters._
 
@@ -113,7 +113,10 @@ private[coursier] object ArchiveIntegrity {
       try {
         fis = Files.newInputStream(file.toPath)
         try {
-          readAndDiscard(new Limits(file).limit(new GZIPInputStream(fis, 64 * 1024), sizeFactor))
+          readAndDiscard(new Limits(file).limit(
+            PlatformGzip.inputStream(fis, 64 * 1024),
+            sizeFactor
+          ))
           Some(true)
         }
         catch {
