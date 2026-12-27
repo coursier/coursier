@@ -22,6 +22,7 @@ private[internal] object libarchive {
 
   def archive_read_support_format_ar(archive: Archive): CInt           = extern
   def archive_read_support_format_empty(archive: Archive): CInt        = extern
+  def archive_read_support_format_raw(archive: Archive): CInt          = extern
   def archive_read_support_format_tar(archive: Archive): CInt          = extern
   def archive_read_support_format_zip_seekable(archive: Archive): CInt = extern
   def archive_read_set_format_option(
@@ -30,6 +31,8 @@ private[internal] object libarchive {
     option: CString,
     value: CString
   ): CInt = extern
+  def archive_read_append_filter(archive: Archive, code: CInt): CInt = extern
+
   def archive_read_open(
     archive: Archive,
     clientData: Ptr[Byte],

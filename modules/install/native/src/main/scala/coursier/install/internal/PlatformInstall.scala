@@ -34,17 +34,16 @@ private[install] object PlatformInstall {
     f: Iterator[(TarEntry, InputStream)] => T
   ): T =
     Using.resource(Files.newInputStream(archive.toPath)) { fis =>
-      val entries = PlatformUnArchiver.tarEntries(
-        compression,
-        new BufferedInputStream(fis, 64 * 1024)
-      )
-      f {
-        entries.map { ent =>
-          val is = ent.kind match {
-            case ArchiveEntry.RegularFile(content) => content()
-            case _                                 => new ByteArrayInputStream(Array.emptyByteArray)
+      val bis = new BufferedInputStream(fis, 64 * 1024)
+      PlatformUnArchiver.withTarEntries(compression, bis) { entries =>
+        f {
+          entries.map { ent =>
+            val is = ent.kind match {
+              case ArchiveEntry.RegularFile(content) => content()
+              case _ => new ByteArrayInputStream(Array.emptyByteArray)
+            }
+            (TarEntry(ent.name, ent.kind == ArchiveEntry.Directory), is)
           }
-          (TarEntry(ent.name, ent.kind == ArchiveEntry.Directory), is)
         }
       }
     }

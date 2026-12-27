@@ -8,11 +8,9 @@ import java.util.zip.{CRC32, Deflater, DeflaterOutputStream}
 /** Writes archives, without the Java libraries that the tests use on the JVM */
 object TestArchives {
 
-  def supportsAllCompressions = false
-
-  def bzip2: Option[Array[Byte] => Array[Byte]] = None
-  def zstd: Option[Array[Byte] => Array[Byte]]  = None
-  def xz: Option[Array[Byte] => Array[Byte]]    = None
+  def bzip2: Array[Byte] => Array[Byte] = NativeCompressors.bzip2
+  def zstd: Array[Byte] => Array[Byte]  = NativeCompressors.zstd
+  def xz: Array[Byte] => Array[Byte]    = NativeCompressors.xz
 
   private def utf8(s: String): Array[Byte] = s.getBytes(StandardCharsets.UTF_8)
 

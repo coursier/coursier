@@ -154,6 +154,45 @@ private[coursier] object ArchiveReader {
       new ZipException(s"Cannot read zip archive: $message")
   }
 
+  /** Compressed content, that's not an archive: has a single entry, or none if there's no content
+    */
+  private final case class Raw(filter: Filter) extends Format(filter.name) {
+    override def error(message: String): IOException = filter.error(message)
+  }
+
+  /** Compression format
+    *
+    * @param startLength
+    *   size that all compressed streams have at least, libarchive sees some of the smaller ones as
+    *   having no content
+    */
+  sealed abstract class Filter(val name: String, val code: Int, val startLength: Int)
+      extends Product with Serializable {
+
+    /** For formats where libarchive sees anything else as having no content */
+    def isValidStart(start: Array[Byte]): Boolean = true
+
+    def error(message: String): IOException =
+      new IOException(s"Invalid $name data: $message")
+  }
+
+  case object Xz   extends Filter("xz", 6, 1)
+  case object Zstd extends Filter("zstd", 14, 1)
+  case object Bzip2 extends Filter("bzip2", 2, 14) {
+    // "BZh", the block size, then either the start of a block or the end of the stream
+    private def blockStart = Seq(0x31, 0x41, 0x59, 0x26, 0x53, 0x59).map(_.toByte)
+    private def streamEnd  = Seq(0x17, 0x72, 0x45, 0x38, 0x50, 0x90).map(_.toByte)
+    override def isValidStart(start: Array[Byte]): Boolean = {
+      val validBlockSize = start(3) >= '1' && start(3) <= '9'
+      start.startsWith("BZh".getBytes(StandardCharsets.UTF_8)) && validBlockSize &&
+      (start.startsWith(blockStart, 4) || start.startsWith(streamEnd, 4))
+    }
+  }
+
+  /** Decompresses `is`, whose content is the one of the only entry, if any */
+  def decompress(filter: Filter, is: InputStream): ArchiveReader =
+    apply(Raw(filter), is)
+
   /** Reads a tar or ar archive
     *
     * Closing the reader doesn't close `is`, that may be read further than the end of the archive.
@@ -230,6 +269,14 @@ private[coursier] object ArchiveReader {
         archive_read_support_format_ar(archive)
       case Zip =>
         archive_read_support_format_zip_seekable(archive)
+      case Raw(filter) =>
+        archive_read_support_format_raw(archive)
+        archive_read_support_format_empty(archive)
+        if (archive_read_append_filter(archive, filter.code) < warning) {
+          val message = errorMessage(archive).getOrElse("unknown error")
+          archive_read_free(archive)
+          throw filter.error(message)
+        }
     }
     // elsewhere, names are left as is, or converted to the encoding of the locale, that
     // withUtf8Locale sets

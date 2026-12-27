@@ -19,8 +19,6 @@ import scala.util.Using
 /** Writes archives, with commons-compress */
 object TestArchives {
 
-  def supportsAllCompressions = true
-
   private def bytes(f: OutputStream => Unit): Array[Byte] = {
     val baos = new ByteArrayOutputStream
     f(baos)
@@ -30,12 +28,12 @@ object TestArchives {
   private def compressed(wrap: OutputStream => OutputStream)(content: Array[Byte]): Array[Byte] =
     bytes(os => Using.resource(wrap(os))(_.write(content)))
 
-  def bzip2: Option[Array[Byte] => Array[Byte]] =
-    Some(compressed(new BZip2CompressorOutputStream(_)) _)
-  def zstd: Option[Array[Byte] => Array[Byte]] =
-    Some(compressed(new ZstdCompressorOutputStream(_)) _)
-  def xz: Option[Array[Byte] => Array[Byte]] =
-    Some(compressed(new XZCompressorOutputStream(_)) _)
+  def bzip2: Array[Byte] => Array[Byte] =
+    compressed(new BZip2CompressorOutputStream(_)) _
+  def zstd: Array[Byte] => Array[Byte] =
+    compressed(new ZstdCompressorOutputStream(_)) _
+  def xz: Array[Byte] => Array[Byte] =
+    compressed(new XZCompressorOutputStream(_)) _
 
   def tar(entries: Seq[TestEntry]): Array[Byte] =
     bytes { os =>

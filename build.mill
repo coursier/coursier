@@ -1999,6 +1999,7 @@ trait CliTests extends CsModule { self =>
         "PackConfigTests.scala",
         "PackDockerTests.scala",
         "PackFetchTests.scala",
+        "PackGetTests.scala",
         "PackInstallTests.scala",
         "PackLaunchTests.scala",
         "PackLauncherOptions.scala",

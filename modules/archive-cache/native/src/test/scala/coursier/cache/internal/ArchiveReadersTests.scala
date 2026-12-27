@@ -129,10 +129,6 @@ object ArchiveReadersTests extends TestSuite {
         checkFails(ArchiveType.Tar, tarEntry("h", 'x', utf8("999 path=a\n")), "Damaged tar")
         checkFails(ArchiveType.Tar, tarEntry("h", 'x', utf8("0 path=a\n")), "Damaged tar")
       }
-      test("unsupported compressions") {
-        for (tpe <- Seq(ArchiveType.Tbz2, ArchiveType.Txz, ArchiveType.Tzst))
-          checkFails(tpe, utf8("content"), "not supported by this launcher")
-      }
     }
 
     test("zip") {

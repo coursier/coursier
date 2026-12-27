@@ -31,14 +31,16 @@ object ArchiveCacheLimitsTests extends TestSuite {
   // archive extension, and archive content
   private def multiFileArchives(entries: Seq[(String, Array[Byte])]): Seq[(String, Array[Byte])] =
     tarArchives(entries) ++
-      TestArchives.xz.map(xz => "tar.xz" -> xz(tar(entries))).toSeq ++
       Seq(
-        "zip" -> TestArchives.zip(testEntries(entries)),
-        "ar"  -> TestArchives.ar(testEntries(entries))
+        "tar.xz" -> TestArchives.xz(tar(entries)),
+        "zip"    -> TestArchives.zip(testEntries(entries)),
+        "ar"     -> TestArchives.ar(testEntries(entries))
       )
   private def singleFileArchives(content: Array[Byte]): Seq[(String, Array[Byte])] =
-    Seq("gz" -> gzip(content)) ++
-      TestArchives.xz.map(xz => "xz" -> xz(content)).toSeq
+    Seq(
+      "gz" -> gzip(content),
+      "xz" -> TestArchives.xz(content)
+    )
 
   private def withProp[T](name: String, value: String)(f: => T): T = {
     val former = sys.props.get(name)
@@ -104,14 +106,13 @@ object ArchiveCacheLimitsTests extends TestSuite {
       }
 
   // tar archives, extracted by the tar command with UnArchiver.priviledged
-  // no xz archives here either, as org.tukaani:xz isn't on the Scala 3 compile class path
   private def tarArchives(entries: Seq[(String, Array[Byte])]): Seq[(String, Array[Byte])] =
     Seq(
-      "tar"    -> tar(entries),
-      "tar.gz" -> gzip(tar(entries))
-    ) ++
-      TestArchives.bzip2.map(bzip2 => "tar.bz2" -> bzip2(tar(entries))).toSeq ++
-      TestArchives.zstd.map(zstd => "tar.zst" -> zstd(tar(entries))).toSeq
+      "tar"     -> tar(entries),
+      "tar.gz"  -> gzip(tar(entries)),
+      "tar.bz2" -> TestArchives.bzip2(tar(entries)),
+      "tar.zst" -> TestArchives.zstd(tar(entries))
+    )
 
   private def priviledged(maxSize: Long, maxEntries: Long): UnArchiver =
     UnArchiver.priviledgedTestMode(maxSize, maxEntries)

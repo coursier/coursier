@@ -27,7 +27,7 @@ Prefer minimal, local, reversible changes and follow existing patterns.
 - Compile Scala.js modules (CI pattern):
   - `./mill -j1 __.js.__.compile`
 - Link the Scala Native CLI launcher (only has the commands listed in its `Coursier.scala`, needs
-  clang, and libcurl on Linux):
+  clang, and the libraries listed below for the Scala Native tests):
   - `./mill cli.native.nativeLink`
 - Publish all modules locally (heavy):
   - `./mill -i __.publishLocal`
@@ -95,7 +95,8 @@ Prefer minimal, local, reversible changes and follow existing patterns.
     [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) toolchain, `COURSIER_MINGW_PREFIX=<dir>`
     adds the `include`/`lib` of zlib (the `ucrt64` dir of MSYS2's `mingw-w64-ucrt-x86_64-zlib`)
   - `COURSIER_NATIVE_TEST_RUNNER=<wine wrapper>` runs the test binaries through Wine; Wine's
-    WinHTTP differs from Windows' in places, the tests check `TestUtil.underWine` there
+    WinHTTP differs from Windows' in places, the tests check `TestUtil.underWine` there. The
+    `InstallTests` run needs a Windows JRE in `WINEPATH`, and its `sbt.bat` never ends in Wine's `cmd`
   - these are Mill task inputs: switching them relinks everything
 - Run docker-focused tests:
   - `./mill -i 'docker[_].test.testForked'`

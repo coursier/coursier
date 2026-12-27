@@ -23,16 +23,6 @@ private[coursier] object PlatformUnArchiver {
 
   private def tarHeaderSize = 512
 
-  private final class TarReader(is: InputStream) {
-    private val reader = ArchiveReader(ArchiveReader.Tar, is)
-    def next(): Option[ArchiveEntry] = {
-      val entryOpt = reader.next()
-      if (entryOpt.isEmpty)
-        reader.close()
-      entryOpt
-    }
-  }
-
   /** Guesses the MIME type of a stream from its first bytes */
   def detectMimeType(is: InputStream): String = {
     val header = is.readNBytes(tarHeaderSize)
@@ -45,31 +35,33 @@ private[coursier] object PlatformUnArchiver {
     else unrecognizedContent
   }
 
-  /** Entries of a possibly compressed tar archive */
-  def tarEntries(archiveType: ArchiveType.Tar, is: InputStream): Iterator[ArchiveEntry] = {
-    val reader = new TarReader(decompressTar(archiveType, is))
-    Iterator.continually(reader.next()).takeWhile(_.nonEmpty).flatten
-  }
+  /** Entries of a possibly compressed tar archive, only valid in `f` */
+  def withTarEntries[T](
+    archiveType: ArchiveType.Tar,
+    is: InputStream
+  )(
+    f: Iterator[ArchiveEntry] => T
+  ): T =
+    Using.resource(decompressTar(archiveType, is)) { tarStream =>
+      Using.resource(ArchiveReader(ArchiveReader.Tar, tarStream))(reader => f(entries(reader)))
+    }
 
   private def entries(reader: ArchiveReader): Iterator[ArchiveEntry] =
     Iterator.continually(reader.next()).takeWhile(_.nonEmpty).flatten
 
-  private def unsupported(compression: String): Nothing =
-    throw new ArchiverException(s"$compression compression is not supported by this launcher")
-
   def decompress(archiveType: ArchiveType.Compressed, is: InputStream): InputStream =
     archiveType match {
       case ArchiveType.Gzip => PlatformGzip.inputStream(is, 64 * 1024)
-      case ArchiveType.Xz   => unsupported("xz")
+      case ArchiveType.Xz   => new DecompressorStream(is, ArchiveReader.Xz)
     }
 
   def decompressTar(tar: ArchiveType.Tar, is: InputStream): InputStream =
     tar match {
       case ArchiveType.Tar  => is
       case ArchiveType.Tgz  => PlatformGzip.inputStream(is, 64 * 1024)
-      case ArchiveType.Tbz2 => unsupported("bzip2")
-      case ArchiveType.Txz  => unsupported("xz")
-      case ArchiveType.Tzst => unsupported("zstd")
+      case ArchiveType.Tbz2 => new DecompressorStream(is, ArchiveReader.Bzip2)
+      case ArchiveType.Txz  => new DecompressorStream(is, ArchiveReader.Xz)
+      case ArchiveType.Tzst => new DecompressorStream(is, ArchiveReader.Zstd)
     }
 
   /** Reads a tar stream up to its end, calling `onEntry` for each of its entries */
@@ -114,7 +106,7 @@ private[coursier] object PlatformUnArchiver {
           }
         case tar: ArchiveType.Tar =>
           withInputStream { is =>
-            tarEntries(tar, is).foreach(extractor.extract)
+            withTarEntries(tar, is)(_.foreach(extractor.extract))
           }
       }
     catch {
