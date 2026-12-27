@@ -1,10 +1,10 @@
 package coursier.cache
 
+import coursier.cache.internal.PlatformUnArchiver
 import coursier.paths.CachePath
 import coursier.util.{Artifact, EitherT, Sync, Task}
 import coursier.util.Monad.ops._
 import dataclass.{data, since}
-import org.apache.tika.Tika
 
 import java.io.{File, IOException}
 import java.math.BigInteger
@@ -156,15 +156,13 @@ import scala.util.control.NonFatal
 
     def maybeArchiveType(f: File, urlOpt: Option[String]): Either[ArtifactError, ArchiveType] =
       urlOpt.flatMap(ArchiveCache.archiveType).map(Right(_)).getOrElse {
-        val tika = new Tika
         val mimeType = Using.resource(Files.newInputStream(f.toPath)) { is =>
-          tika.detect(is)
+          PlatformUnArchiver.detectMimeType(is)
         }
         ArchiveType.fromMimeType(mimeType) match {
           case Some(compressed: ArchiveType.Compressed) =>
             val t0 = Using.resource(Files.newInputStream(f.toPath)) { is =>
-              val tika = new Tika
-              tika.detect(openStream.inputStream(compressed, is))
+              PlatformUnArchiver.detectMimeType(openStream.inputStream(compressed, is))
             }
             Right {
               ArchiveType.fromMimeType(t0) match {

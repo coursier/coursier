@@ -715,6 +715,16 @@ trait CacheJs extends Cache with CsScalaJsModule with Scala3DataClassModule {
 }
 
 trait ArchiveCache extends ArchiveCacheBase with DataClassModule {
+  // private classes, moved to the coursier.cache.internal package
+  def mimaBinaryIssueFilters = super.mimaBinaryIssueFilters() ++
+    Seq(
+      "CheckSymbolicLinks",
+      "ExtractionLimits",
+      "LimitExtraction",
+      "LimitZipSymbolicLinks",
+      "MaskPermissions",
+      "SymbolicLinkChecker"
+    ).map(name => ProblemFilter.exclude[MissingClassProblem](s"coursier.cache.UnArchiver$$$name"))
   def moduleDeps = Seq(
     cache.jvm(),
     exec // to read the umask
