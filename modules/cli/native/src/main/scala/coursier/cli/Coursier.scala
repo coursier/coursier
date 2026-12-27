@@ -11,7 +11,8 @@ import coursier.exec.Sigpipe
 
 /** The Scala Native entry point.
   *
-  * Has the commands of the JVM CLI, but for `server`, and those about containers and VMs.
+  * Has the commands of the JVM CLI, but for `server`, `vm-start`, and `vm-stop`, that need JVM-only
+  * libraries.
   */
 object Coursier extends CommandsEntryPoint {
 
@@ -29,6 +30,9 @@ object Coursier extends CommandsEntryPoint {
     channel.Channel,
     config.Config,
     coursier.cli.complete.Complete,
+    docker.DockerBuildCommand,
+    docker.DockerPullCommand,
+    docker.DockerRunCommand,
     fetch.Fetch,
     get.Get,
     install.Install,

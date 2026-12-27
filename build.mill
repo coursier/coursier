@@ -1761,6 +1761,7 @@ trait CliNative extends CsModule with CsScalaNativeModule {
   def moduleDeps = Seq(
     `archive-cache`.native,
     coursier.native,
+    docker.native,
     exec.native,
     install.native,
     jvm.native,
@@ -1771,7 +1772,8 @@ trait CliNative extends CsModule with CsScalaNativeModule {
   )
   def mvnDeps = super.mvnDeps() ++ Seq(
     Deps.caseApp,
-    Deps.catsCore
+    Deps.catsCore,
+    Deps.pprint
   )
   def mainClass = Some("coursier.cli.Coursier")
   // for the bootstrap JARs of the launcher module
@@ -1995,6 +1997,7 @@ trait CliTests extends CsModule { self =>
         "PackAboutTests.scala",
         "PackBootstrapTests.scala",
         "PackConfigTests.scala",
+        "PackDockerTests.scala",
         "PackFetchTests.scala",
         "PackInstallTests.scala",
         "PackLaunchTests.scala",
