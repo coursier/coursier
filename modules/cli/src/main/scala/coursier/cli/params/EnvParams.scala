@@ -7,7 +7,6 @@ import cats.data.{Validated, ValidatedNel}
 import cats.implicits._
 import coursier.cli.options.EnvOptions
 import coursier.env.{EnvironmentUpdate, ProfileUpdater, WindowsEnvVarUpdater}
-import coursier.launcher.internal.Windows
 import coursier.util.Task
 
 import scala.util.Properties

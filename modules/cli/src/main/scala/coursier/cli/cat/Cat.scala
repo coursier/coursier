@@ -1,7 +1,6 @@
 package coursier.cli.cat
 
 import caseapp.core.RemainingArgs
-import coursier.cache.ArchiveCache
 import coursier.cli.CoursierCommand
 import coursier.util.{Artifact, Sync, Task}
 

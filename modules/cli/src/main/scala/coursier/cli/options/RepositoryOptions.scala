@@ -1,7 +1,6 @@
 package coursier.cli.options
 
 import caseapp._
-import coursier.cli.install.SharedChannelOptions
 
 // format: off
 final case class RepositoryOptions(
