@@ -162,7 +162,9 @@ import scala.util.control.NonFatal
         ArchiveType.fromMimeType(mimeType) match {
           case Some(compressed: ArchiveType.Compressed) =>
             val t0 = Using.resource(Files.newInputStream(f.toPath)) { is =>
-              PlatformUnArchiver.detectMimeType(openStream.inputStream(compressed, is))
+              Using.resource(openStream.inputStream(compressed, is)) { decompressed =>
+                PlatformUnArchiver.detectMimeType(decompressed)
+              }
             }
             Right {
               ArchiveType.fromMimeType(t0) match {

@@ -141,9 +141,11 @@ object UnArchiver {
       os: OutputStream
     ): Unit =
       Using.resource(Files.newInputStream(archive.toPath)) { fis =>
-        val tarStream =
-          limits.limit(PlatformUnArchiver.decompressTar(tar, new BufferedInputStream(fis)))
-        PlatformUnArchiver.readTarEntries(new CopyInputStream(tarStream, os))(limits.newEntry())
+        Using.resource(PlatformUnArchiver.decompressTar(tar, new BufferedInputStream(fis))) {
+          decompressed =>
+            val tarStream = limits.limit(decompressed)
+            PlatformUnArchiver.readTarEntries(new CopyInputStream(tarStream, os))(limits.newEntry())
+        }
         // the end-of-archive records and the rest of the last block were read and copied too
         os.flush()
       }
