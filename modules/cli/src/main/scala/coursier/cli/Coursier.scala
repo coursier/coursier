@@ -13,7 +13,6 @@ import coursier.proxy.SetupProxy
 import io.github.alexarchambault.isterminal.IsTerminal
 
 import java.nio.file.Paths
-import java.util.Scanner
 import sun.misc.{Signal, SignalHandler}
 
 import scala.util.control.NonFatal
@@ -67,15 +66,6 @@ object Coursier extends CommandsEntryPoint {
       val p = Paths.get(ModuleFileName.get())
       !PathUtil.isInPath(p)
     }
-
-  private def runSetup(): Unit = {
-    Setup.run(SetupOptions(banner = Some(true)), RemainingArgs(Nil, Nil))
-
-    // https://stackoverflow.com/questions/26184409/java-console-prompt-for-enter-input-before-moving-on/26184535#26184535
-    println("Press \"ENTER\" to continue...")
-    val scanner = new Scanner(System.in)
-    scanner.nextLine()
-  }
 
   override def main(rawArgs: Array[String]): Unit = {
 
@@ -135,7 +125,7 @@ object Coursier extends CommandsEntryPoint {
     if (csArgs.nonEmpty)
       super.main(csArgs)
     else if (isNonInstalledLauncherWindows)
-      runSetup()
+      Setup.runStandalone()
     else {
       println(help.help(helpFormat, showHidden = false))
       sys.exit(1)

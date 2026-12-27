@@ -1,8 +1,9 @@
 package coursier.cli.setup
 
 import java.io.{InputStream, PrintStream}
-import java.util.{Locale, Scanner}
+import java.util.Locale
 
+import coursier.cli.internal.LineReader
 import coursier.util.Task
 
 import scala.annotation.tailrec
@@ -36,9 +37,7 @@ object Confirm {
 
         @tailrec
         def loop(): Boolean = {
-          val scanner = new Scanner(in)
-          val resp    = scanner.nextLine()
-          val resp0 = resp
+          val resp0 = LineReader.readLine(in)
             .filter(!_.isSpaceChar)
             .toLowerCase(locale)
             .distinct

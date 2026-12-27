@@ -5,6 +5,7 @@ import java.util.Locale
 
 import caseapp.core.RemainingArgs
 import coursier.cli.{CoursierCommand, CommandGroup}
+import coursier.cli.internal.LineReader
 import coursier.cli.Util.ValidatedExitOnError
 import coursier.env.{EnvironmentUpdate, ProfileUpdater, WindowsEnvVarUpdater}
 import coursier.install.{Channels, InstallDir}
@@ -18,6 +19,15 @@ import scala.concurrent.duration.Duration
 object Setup extends CoursierCommand[SetupOptions] {
 
   override def group: String = CommandGroup.install
+
+  /** Runs this command for users that just double-clicked on the launcher on Windows */
+  def runStandalone(): Unit = {
+    run(SetupOptions(banner = Some(true)), RemainingArgs(Nil, Nil))
+
+    // https://stackoverflow.com/questions/26184409/java-console-prompt-for-enter-input-before-moving-on/26184535#26184535
+    println("Press \"ENTER\" to continue...")
+    LineReader.readLine(System.in)
+  }
 
   def run(options: SetupOptions, args: RemainingArgs): Unit = {
 
