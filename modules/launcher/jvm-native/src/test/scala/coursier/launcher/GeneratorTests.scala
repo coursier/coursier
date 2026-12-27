@@ -4,7 +4,7 @@ import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 import java.util.jar.{Attributes, JarFile, Manifest}
-import java.util.zip.{ZipEntry, ZipOutputStream}
+import java.util.zip.{CRC32, ZipEntry, ZipOutputStream}
 
 import coursier.launcher.internal.FileUtil
 import coursier.launcher.internal.zip.ZipFile
@@ -27,8 +27,17 @@ object GeneratorTests extends TestSuite {
   private def writeJar(path: Path, entries: (String, String)*): Path = {
     val zos = new ZipOutputStream(Files.newOutputStream(path))
     for ((name, content) <- entries) {
-      zos.putNextEntry(new ZipEntry(name))
-      zos.write(content.getBytes(StandardCharsets.UTF_8))
+      val bytes = content.getBytes(StandardCharsets.UTF_8)
+      val ent   = new ZipEntry(name)
+      if (name.startsWith("stored")) {
+        val crc = new CRC32
+        crc.update(bytes)
+        ent.setMethod(ZipEntry.STORED)
+        ent.setSize(bytes.length)
+        ent.setCrc(crc.getValue)
+      }
+      zos.putNextEntry(ent)
+      zos.write(bytes)
       zos.closeEntry()
     }
     zos.close()
@@ -142,7 +151,8 @@ object GeneratorTests extends TestSuite {
             dir.resolve("b.jar"),
             "META-INF/services/s" -> "b\n",
             "common.txt"          -> "from b",
-            "b.txt"               -> "b"
+            "b.txt"               -> "b",
+            "stored.txt"          -> "stored"
           )
         )
         val dest = dir.resolve("assembly")
@@ -157,11 +167,13 @@ object GeneratorTests extends TestSuite {
           "META-INF/services/s",
           "common.txt",
           "é.txt",
-          "b.txt"
+          "b.txt",
+          "stored.txt"
         )
         assert(names == expected)
         assert(text(entries, "META-INF/services/s") == "a\nb\n")
         assert(text(entries, "common.txt") == "from a")
+        assert(text(entries, "stored.txt") == "stored")
         val attr = manifest(entries)
         assert(attr.getValue("Main-Class") == "a.Main")
         assert(attr.getValue("From") == null)
