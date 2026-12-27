@@ -6,10 +6,10 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.Locale
-import java.util.zip.ZipFile
 
 import com.github.plokhotnyuk.jsoniter_scala.macros._
 import com.github.plokhotnyuk.jsoniter_scala.core._
+import coursier.cache.internal.zip.ZipFile
 import coursier.cache.{ArchiveType, Cache, FileCache}
 import coursier.cache.internal.FileUtil
 import coursier.core.{Dependency, Repository}

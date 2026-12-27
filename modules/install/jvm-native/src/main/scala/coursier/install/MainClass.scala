@@ -2,7 +2,8 @@ package coursier.install
 
 import java.io.{File, InputStream}
 import java.util.jar.{Manifest => JManifest}
-import java.util.zip.ZipFile
+
+import coursier.cache.internal.zip.ZipFile
 
 object MainClass {
 

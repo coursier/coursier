@@ -82,6 +82,9 @@ Prefer minimal, local, reversible changes and follow existing patterns.
     `nativeTests`, which runs the GraalVM native-image CLI tests)
   - XML is parsed with libxml2: `libxml2-dev` on Linux, shipped with macOS, and MSYS2's
     `mingw-w64-ucrt-x86_64-{libxml2,libiconv}` in `COURSIER_MINGW_PREFIX` for Windows
+  - Archives are read with libarchive: `libarchive-dev` on Linux, `brew install libarchive` and
+    `LIBRARY_PATH="$(brew --prefix libarchive)/lib"` on macOS, and MSYS2's
+    `mingw-w64-ucrt-x86_64-libarchive` with its dependencies in `COURSIER_MINGW_PREFIX` for Windows
   - HTTP goes through libcurl on Linux and macOS and WinHTTP on Windows, digests through OpenSSL's
     libcrypto, CommonCrypto and BCrypt respectively (all picked at link time, `LinktimeInfo`)
 - Run the launcher tests against the Scala Native CLI launcher (suites have to be enabled in

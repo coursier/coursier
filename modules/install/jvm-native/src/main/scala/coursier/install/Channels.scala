@@ -5,8 +5,8 @@ import dataclass.{data, since}
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
-import java.util.zip.ZipFile
 
+import coursier.cache.internal.zip.ZipFile
 import coursier.Fetch
 import coursier.cache.Cache
 import coursier.cache.internal.FileUtil

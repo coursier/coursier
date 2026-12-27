@@ -18,6 +18,9 @@ import mill._, mill.api.BuildCtx, mill.scalanativelib._
   * `core.native` needs libxml2, and libiconv along with it, that `COURSIER_MINGW_PREFIX` needs to
   * have too (`mingw-w64-ucrt-x86_64-{libxml2,libiconv}`).
   *
+  * `cache.native` needs libarchive, and the libraries it relies on
+  * (`mingw-w64-ucrt-x86_64-libarchive` and its dependencies).
+  *
   * The CI builds the Windows binaries that way, on Windows. Locally, the binaries linked from Linux
   * can be run under Wine, see [[CsScalaNativeTests]].
   */
@@ -80,7 +83,10 @@ trait CsScalaNativeToolchain extends ScalaNativeModule {
         mingwPrefixDir("lib")().map("-L" + _).toSeq ++
         Seq("-lz") ++
         // what the static libxml2 needs
-        Seq("-liconv", "-lbcrypt")
+        Seq("-liconv", "-lbcrypt") ++
+        // what the static libarchive needs
+        Seq("-lbz2", "-llzma", "-lb2", "-llz4", "-lzstd", "-lpcre2-posix", "-lpcre2-8") ++
+        Seq("-lxmllite", "-luuid", "-lgdi32", "-lcrypt32", "-lws2_32")
     else super.nativeLinkingOptions()
   }
 }
