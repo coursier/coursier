@@ -6,6 +6,7 @@ import java.nio.file.{Files, Path, Paths}
 
 import scala.collection.mutable
 import scala.jdk.CollectionConverters._
+import scala.util.Properties
 
 /** Checks that symbolic links extracted under `root` don't point outside of it
   *
@@ -17,10 +18,19 @@ import scala.jdk.CollectionConverters._
   * Link targets are resolved by asking the file system whether each of their components is a
   * symbolic link, rather than by keeping track of the extracted entries, so that names are matched
   * the way the file system matches them (case-insensitive ones, Windows short names…)
+  *
+  * @param root0
+  *   where the archive is extracted, that must exist
   */
 private[cache] final class SymbolicLinkChecker(root0: Path) {
 
-  private val root = root0.toAbsolutePath.normalize
+  private val root = {
+    val absolute   = root0.toAbsolutePath
+    val normalized = absolute.normalize
+    // `a/link/..` isn't necessarily `a` if `a/link` is a symbolic link, except on Windows
+    if (normalized == absolute || Properties.isWin) normalized
+    else absolute.toRealPath()
+  }
 
   // Maximum number of symbolic links followed when resolving a target, like Linux' MAXSYMLINKS
   private def maxLinks = 40

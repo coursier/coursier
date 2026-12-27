@@ -142,7 +142,10 @@ object cache extends Module {
 object `scala-cli-config` extends Module {
   object native extends ScalaCliConfigNative
 }
-object `archive-cache` extends Cross[ArchiveCache](ScalaVersions.allButScala212)
+object `archive-cache` extends Cross[ArchiveCache](ScalaVersions.allButScala212) {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends ArchiveCacheNative
+}
 object `benchmark` extends ScalaModule with JmhModule {
   def scalaVersion: mill.api.Task.Simple[String] = ScalaVersions.scala213
   def moduleDeps = Seq(
@@ -716,6 +719,9 @@ trait CacheJs extends Cache with CsScalaJsModule with Scala3DataClassModule {
 }
 
 trait ArchiveCache extends ArchiveCacheBase with DataClassModule {
+  def sources = Task {
+    super.sources() ++ `archive-cache`.`jvm-native`.sources()
+  }
   // private classes, moved to the coursier.cache.internal package
   def mimaBinaryIssueFilters = super.mimaBinaryIssueFilters() ++
     Seq(
@@ -739,6 +745,9 @@ trait ArchiveCache extends ArchiveCacheBase with DataClassModule {
     Deps.zstdJni
   )
   object test extends CrossSbtTests with CsTests with CrossJvmCiTests with LatestScala3Module {
+    def sources = Task {
+      super.sources() ++ `archive-cache`.`jvm-native`.testSources()
+    }
     // cache-server is only built for Scala 3, so its tests (RemoteArchiveCacheTests) only run there
     private def withCacheServer = crossValue.startsWith("3.")
     def allSourceFiles = Task {
@@ -768,6 +777,29 @@ trait ArchiveCache extends ArchiveCacheBase with DataClassModule {
     val organization = pomSettings().organization
     val artifactId0  = artifactId()
     versions.map(version => mvn"$organization:$artifactId0:$version")
+  }
+}
+
+trait ArchiveCacheNative extends CsModule with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-archive-cache"
+  def sources = Task {
+    super.sources() ++ `archive-cache`.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    cache.native,
+    exec.native // to read the umask
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+      Deps.jsoniterMacros(scalaVersion())
+    )
+    def sources = Task {
+      super.sources() ++ `archive-cache`.`jvm-native`.testSources()
+    }
   }
 }
 

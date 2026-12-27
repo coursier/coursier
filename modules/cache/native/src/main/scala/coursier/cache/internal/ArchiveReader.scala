@@ -102,7 +102,8 @@ private[coursier] final class ArchiveReader private (
           Some {
             archive_entry_mtime(entry) * 1000L + archive_entry_mtime_nsec(entry).toLong / 1000000L
           },
-      mode = Some(archive_entry_perm(entry).toInt & 0xfff).filter(_ != 0)
+      // zip entries don't always have permissions, those of other formats do
+      mode = Some(archive_entry_perm(entry).toInt & 0xfff).filter(_ != 0 || format != Zip)
     )
   }
 
@@ -239,9 +240,11 @@ private[coursier] object ArchiveReader {
   }
 
   private def open(format: Format, source: Option[Source])(f: Archive => CInt): ArchiveReader = {
-    val reader  = new ArchiveReader(newArchive(format), format, source)
-    var success = false
+    var readerOpt = Option.empty[ArchiveReader]
+    var success   = false
     try {
+      val reader = new ArchiveReader(newArchive(format), format, source)
+      readerOpt = Some(reader)
       val res = withUtf8Locale(f(reader.archive))
       // Upon errors in the first bytes, opening can succeed, with the archive being seen as empty
       val seenAsEmpty =
@@ -250,11 +253,14 @@ private[coursier] object ArchiveReader {
       if (res != ok || seenAsEmpty)
         reader.fail()
       success = true
+      reader
     }
     finally
       if (!success)
-        reader.close()
-    reader
+        readerOpt match {
+          case Some(reader) => reader.close()
+          case None         => source.foreach(_.close())
+        }
   }
 
   /** Whether an error is about reading the archive, rather than about its content

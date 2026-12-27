@@ -85,9 +85,9 @@ object UnArchiver {
           Files.createDirectories(destDir.toPath)
           proceed()
         case other =>
+          Files.createDirectories(destDir.toPath)
           val linkChecker = new SymbolicLinkChecker(destDir.toPath)
           val limits      = new ExtractionLimits(archive, maxSize, maxEntries)
-          Files.createDirectories(destDir.toPath)
           PlatformUnArchiver.extract(
             other,
             archive,
