@@ -3,10 +3,14 @@ package coursier.cli
 import caseapp.core.app.CommandsEntryPoint
 import caseapp.core.help.HelpFormat
 
+import scala.scalanative.libc.signal
+import scala.scalanative.meta.LinktimeInfo
+import scala.scalanative.posix.signal.SIGPIPE
+
 /** The Scala Native entry point.
   *
-  * Only `get` is wired up here: resolution needs the `core` and `coursier` modules, which are
-  * JVM-only, and archives need `archive-cache`. This launcher is `cache` and nothing else.
+  * Only has the commands that need the `core`, `cache`, and `coursier` modules: the other ones
+  * depend on modules that are JVM-only for now.
   */
 object Coursier extends CommandsEntryPoint {
 
@@ -14,11 +18,52 @@ object Coursier extends CommandsEntryPoint {
 
   override def description =
     "Coursier is the Scala application and artifact manager. " +
-      "This launcher can download and cache files from the web."
+      "This launcher only has some of its commands for now."
 
   val commands = Seq(
-    get.Get
+    cat.Cat,
+    config.Config,
+    coursier.cli.complete.Complete,
+    get.Get,
+    version.Version
   )
+
+  override def enableCompleteCommand    = true
+  override def enableCompletionsCommand = true
+
+  /** Handles `-J-Dkey=value` arguments, that JVM launchers pass to the JVM */
+  private def processJvmArgs(args: Array[String]): Array[String] = {
+    val (jvmArgs, csArgs) = args.partition(_.startsWith("-J"))
+    for (jvmArg <- jvmArgs) {
+      val arg = jvmArg.stripPrefix("-J")
+      if (arg.startsWith("-D"))
+        arg.stripPrefix("-D").split("=", 2) match {
+          case Array(k)    => System.setProperty(k, "")
+          case Array(k, v) => System.setProperty(k, v)
+        }
+      else
+        System.err.println(s"Warning: ignoring unhandled -J argument: $jvmArg")
+    }
+    csArgs
+  }
+
+  override def main(args: Array[String]): Unit = {
+
+    // Get write errors rather than being killed when writing to closed sockets or pipes
+    if (!LinktimeInfo.isWindows)
+      signal.signal(SIGPIPE, signal.SIG_IGN)
+
+    val csArgs = processJvmArgs(args)
+
+    coursier.Resolve.proxySetup()
+
+    if (csArgs.isEmpty) {
+      println(help.help(helpFormat, showHidden = false))
+      sys.exit(1)
+    }
+    else
+      super.main(csArgs)
+  }
 
   override def helpFormat: HelpFormat =
     HelpFormat.default()

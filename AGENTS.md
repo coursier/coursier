@@ -26,7 +26,8 @@ Prefer minimal, local, reversible changes and follow existing patterns.
   - `./mill __.compile`
 - Compile Scala.js modules (CI pattern):
   - `./mill -j1 __.js.__.compile`
-- Link the Scala Native CLI launcher (`cs get` only, needs clang, and libcurl on Linux):
+- Link the Scala Native CLI launcher (only has the commands listed in its `Coursier.scala`, needs
+  clang, and libcurl on Linux):
   - `./mill cli.native.nativeLink`
 - Publish all modules locally (heavy):
   - `./mill -i __.publishLocal`
@@ -83,6 +84,9 @@ Prefer minimal, local, reversible changes and follow existing patterns.
     `mingw-w64-ucrt-x86_64-{libxml2,libiconv}` in `COURSIER_MINGW_PREFIX` for Windows
   - HTTP goes through libcurl on Linux and macOS and WinHTTP on Windows, digests through OpenSSL's
     libcrypto, CommonCrypto and BCrypt respectively (all picked at link time, `LinktimeInfo`)
+- Run the launcher tests against the Scala Native CLI launcher (suites have to be enabled in
+  `scala-native-tests` in `build.mill`, as the commands they use land there):
+  - `./mill -i cli-tests.scala-native-tests.testForked`
 - Link and run the Scala Native modules for Windows from Linux (the CI runs them on Windows):
   - `COURSIER_MINGW_TOOLCHAIN=<llvm-mingw dir>` makes them target `x86_64-w64-windows-gnu` with an
     [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) toolchain, `COURSIER_MINGW_PREFIX=<dir>`
