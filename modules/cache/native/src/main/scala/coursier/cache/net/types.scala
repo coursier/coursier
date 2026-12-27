@@ -59,4 +59,7 @@ class SSLException(message: String, cause: Throwable) extends IOException(messag
   def this(message: String) = this(message, null)
 }
 
+/** The TLS connection couldn't be established, because of an invalid certificate for example */
+final class SSLHandshakeException(message: String) extends SSLException(message)
+
 final case class Proxy(host: String, port: Int)

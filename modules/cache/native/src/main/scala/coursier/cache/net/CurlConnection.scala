@@ -570,7 +570,9 @@ private[net] object CurlEngine {
           // Downloader.isConnectFailure
           if (connected(req)) new SocketTimeoutException("Read timed out")
           else new SocketTimeoutException("connect timed out")
-        case r if sslErrors.contains(r) =>
+        case r if sslHandshakeErrors.contains(r) =>
+          new SSLHandshakeException(s"TLS error with ${req.url.rawUrl}: $detail")
+        case CURLE_SSL_SHUTDOWN_FAILED =>
           new SSLException(s"TLS error with ${req.url.rawUrl}: $detail")
         case CURLE_RECV_ERROR | CURLE_SEND_ERROR =>
           if (detail.contains("SSL") || detail.contains("TLS"))

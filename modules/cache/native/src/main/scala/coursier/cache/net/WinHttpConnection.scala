@@ -588,8 +588,9 @@ private[net] object WinHttpConnection {
       case ERROR_WINHTTP_CANNOT_CONNECT    => new ConnectException(msg)
       case ERROR_WINHTTP_CONNECTION_ERROR | ERROR_WINHTTP_INVALID_SERVER_RESPONSE =>
         new SocketException(msg)
-      case c if tlsErrors.contains(c) => new SSLException(msg)
-      case _                          => new IOException(msg)
+      case c if tlsErrors.contains(c) =>
+        if (bodyPhase) new SSLException(msg) else new SSLHandshakeException(msg)
+      case _ => new IOException(msg)
     }
   }
 }

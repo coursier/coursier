@@ -1291,18 +1291,18 @@ trait Install extends CsModule
   }
 }
 
-/** The parts of `install` that Scala Native supports: channels and app descriptors.
-  *
-  * Installing applications needs `launcher`, `jvm`, and `env`, that are JVM-only for now.
-  */
-trait InstallNative extends CsModule with CsScalaNativeModule with Scala3DataClassModule
+trait InstallNative extends CsModule with CsScalaNativeModule with NativeDataClassModule
     with SnapshotOnlyPublishModule {
   def artifactName = "coursier-install"
   def sources = Task {
     super.sources() ++ install.`jvm-native`.sources()
   }
   def moduleDeps = Seq(
-    coursier.native
+    coursier.native,
+    `archive-cache`.native,
+    env.native,
+    jvm.native,
+    build.launcher.native
   )
   def compileMvnDeps = super.compileMvnDeps() ++ Seq(
     Deps.jsoniterMacros(scalaVersion())
@@ -1311,16 +1311,23 @@ trait InstallNative extends CsModule with CsScalaNativeModule with Scala3DataCla
     Deps.catsCore,
     Deps.jsoniterCore(scalaVersion())
   )
-  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+  object test extends SbtTests with ScalaNativeTests with CsResourcesTests with CsTests
+      with CsScalaNativeTests {
+    def testDataDir             = tests.shared.testDataDir
+    def testHandmadeMetadataDir = tests.handmadeMetadata
+    def testMetadataDir         = tests.metadata
     def moduleDeps = super.moduleDeps ++ Seq(
       `test-cache`.native
     )
     def mvnDeps = Task {
-      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps() ++ Seq(
+        Deps.pprint
+      )
     }
     def sources = Task {
       super.sources() ++ install.`jvm-native`.testSources()
     }
+    def nativeEmbedResources = true
   }
 }
 

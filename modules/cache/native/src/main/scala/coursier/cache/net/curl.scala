@@ -126,7 +126,7 @@ private[net] object CurlConstants {
   final val CURLE_PROXY                    = 97
   final val CURLE_SSL_CLIENTCERT           = 98
 
-  val sslErrors: Set[Int] = Set(
+  val sslHandshakeErrors: Set[Int] = Set(
     CURLE_SSL_CONNECT_ERROR,
     CURLE_SSL_ENGINE_NOTFOUND,
     CURLE_SSL_ENGINE_SETFAILED,
@@ -136,7 +136,6 @@ private[net] object CurlConstants {
     CURLE_USE_SSL_FAILED,
     CURLE_SSL_ENGINE_INITFAILED,
     CURLE_SSL_CACERT_BADFILE,
-    CURLE_SSL_SHUTDOWN_FAILED,
     CURLE_SSL_CRL_BADFILE,
     CURLE_SSL_ISSUER_ERROR,
     CURLE_SSL_PINNEDPUBKEYNOTMATCH,
