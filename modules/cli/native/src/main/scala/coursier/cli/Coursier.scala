@@ -19,12 +19,15 @@ object Coursier extends CommandsEntryPoint {
       "This launcher only has some of its commands for now."
 
   val commands = Seq(
+    about.About,
     cat.Cat,
     channel.Channel,
     config.Config,
     coursier.cli.complete.Complete,
     fetch.Fetch,
     get.Get,
+    jvm.Java,
+    jvm.JavaHome,
     resolve.Resolve,
     search.Search,
     version.Version

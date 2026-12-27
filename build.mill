@@ -1712,7 +1712,9 @@ trait CliNative extends CsModule with CsScalaNativeModule {
     `archive-cache`.native,
     coursier.native,
     exec.native,
-    install.native
+    install.native,
+    jvm.native,
+    build.launcher.native
   )
   def compileMvnDeps = super.compileMvnDeps() ++ Seq(
     Deps.jsoniterMacros(scalaVersion())
@@ -1935,6 +1937,7 @@ trait CliTests extends CsModule { self =>
     def cliLauncher = cli.native.nativeLink
     private def enabled =
       Set(
+        "PackAboutTests.scala",
         "PackConfigTests.scala",
         "PackFetchTests.scala",
         "PackLauncherOptions.scala",
