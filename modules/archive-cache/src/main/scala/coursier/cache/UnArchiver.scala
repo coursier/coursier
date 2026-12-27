@@ -705,14 +705,36 @@ object UnArchiver {
         fail(entry, target, "points outside of the extraction directory")
     }
 
-    /** Checks a link entry, before it's extracted */
-    def checkEntry(entryName: String, target: Path): Unit = {
-      val entry = root.relativize(root.resolve(entryName).normalize)
-      // plexus-archiver rejects entries outside of root itself
-      if (!entry.startsWith("..")) {
-        checkLink(entry, target)
-        links += entry
+    // Where a link is to be created, following the symbolic links extracted so far
+    private def locate(entryName: String): Path = {
+      def outside(): Nothing =
+        throw new ArchiverException(s"Entry is outside of the target directory ($entryName)")
+      val entry = Paths.get(entryName)
+      if (entry.isAbsolute || entry.getRoot != null)
+        outside()
+      val parent = Option(entry.getParent).getOrElse(Paths.get(""))
+      resolve(entry, root, parent, 0) match {
+        case Some((dir, _)) =>
+          entry.getFileName.toString match {
+            case "" | "."            => dir
+            case ".." if dir == root => outside()
+            case ".."                => dir.getParent
+            case name                => dir.resolve(name)
+          }
+        case None =>
+          outside()
       }
+    }
+
+    /** Checks a link entry, before it's extracted
+      *
+      * The link is checked from where it's actually created: `a/b/../c` isn't the same as `a/c` if
+      * `a/b` is a symbolic link.
+      */
+    def checkEntry(entryName: String, target: Path): Unit = {
+      val entry = root.relativize(locate(entryName))
+      checkLink(entry, target)
+      links += entry
     }
 
     /** Checks again all the links extracted so far */

@@ -24,7 +24,8 @@ object ArchiveCacheSymbolicLinkTests extends TestSuite {
           content match {
             case Left(text) =>
               val bytes = text.getBytes(StandardCharsets.UTF_8)
-              val entry = new TarArchiveEntry(name)
+              // keeps the leading '/' of absolute paths
+              val entry = new TarArchiveEntry(name, true)
               entry.setSize(bytes.length)
               tos.putArchiveEntry(entry)
               tos.write(bytes)
@@ -77,6 +78,26 @@ object ArchiveCacheSymbolicLinkTests extends TestSuite {
         setup.checkVictim()
       }
       assert(!os.exists(setup.extractionDir))
+    }
+
+  // Either extraction fails, or none of the links that were extracted leads outside of the archive
+  private def checkRejectedOrSafe(entries: Seq[(String, Either[String, String])]): Unit =
+    withSetup { setup =>
+      writeTar(setup.archive, entries)
+      Try(setup.get()).toOption.flatMap(_.toOption) match {
+        case None => assert(!os.exists(setup.extractionDir))
+        case Some(dir) =>
+          val links = os.walk(dir).filter(os.isLink(_))
+          val outside = links.filter { link =>
+            val target = os.Path(java.nio.file.Paths.get(
+              (link / os.up).toNIO.toRealPath().toString,
+              os.readLink(link).toString
+            ).normalize)
+            !target.startsWith(os.Path(dir.toNIO.toRealPath()))
+          }
+          assert(outside.isEmpty)
+      }
+      setup.checkVictim()
     }
 
   val tests =
@@ -149,6 +170,33 @@ object ArchiveCacheSymbolicLinkTests extends TestSuite {
               "sub/b"    -> Right("c/../victim")
             )
           )
+        }
+
+        // `p/q/d/../s` is `s` rather than `p/q/s`, as `p/q/d` is a link to a top-level directory
+        test("relative link outside archive under other link rejected") {
+          checkRejectedOrSafe(
+            Seq(
+              "z/file" -> Left("content"),
+              "p/q/f"  -> Left("content"),
+              "p/q/d"  -> Right("../../z"),
+              // valid if created under p/q, but not at the top-level
+              "p/q/d/../s" -> Right("../../victim")
+            )
+          )
+        }
+
+        test("entries outside of the extraction directory rejected") {
+          for (name <- Seq("../escaped", "a/../../escaped", "/escaped", "l/../../escaped"))
+            withSetup { setup =>
+              writeTar(
+                setup.archive,
+                Seq("dir/file" -> Left("content"), "l" -> Right("dir"), name -> Left("content"))
+              )
+              assert(Try(setup.get()).isFailure)
+              val escaped = os.walk(setup.victim / os.up).filter(_.last == "escaped")
+              assert(escaped.isEmpty)
+              assert(!os.exists(setup.extractionDir))
+            }
         }
 
         test("symbolic link loop rejected") {
