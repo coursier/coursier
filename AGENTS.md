@@ -79,6 +79,8 @@ Prefer minimal, local, reversible changes and follow existing patterns.
   - (needs clang, plus libcurl and OpenSSL headers on Linux — `libcurl4-openssl-dev libssl-dev` —
     and `HttpsSmokeTests` requires network access to Maven Central; not to be confused with
     `nativeTests`, which runs the GraalVM native-image CLI tests)
+  - XML is parsed with libxml2: `libxml2-dev` on Linux, shipped with macOS, and MSYS2's
+    `mingw-w64-ucrt-x86_64-{libxml2,libiconv}` in `COURSIER_MINGW_PREFIX` for Windows
   - HTTP goes through libcurl on Linux and macOS and WinHTTP on Windows, digests through OpenSSL's
     libcrypto, CommonCrypto and BCrypt respectively (all picked at link time, `LinktimeInfo`)
 - Link and run the Scala Native modules for Windows from Linux (the CI runs them on Windows):

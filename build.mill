@@ -125,9 +125,11 @@ object util extends Module {
   object native       extends UtilNative
 }
 object core extends Module {
-  object shared extends SharedScalaSources
-  object jvm    extends Cross[CoreJvm](ScalaVersions.all)
-  object js     extends CoreJs
+  object shared       extends SharedScalaSources
+  object `jvm-native` extends SharedScalaSources
+  object jvm          extends Cross[CoreJvm](ScalaVersions.all)
+  object js           extends CoreJs
+  object native       extends CoreNative
 }
 object cache extends Module {
   object shared       extends SharedScalaSources
@@ -505,7 +507,8 @@ trait CoreJvm extends Core with CoreJvmBase with Shading with DataClassModule
     val epochSources =
       if (scalaVersion().startsWith("3.")) core.shared.sourcesScala3()
       else core.shared.sourcesScala2()
-    super.sources() ++ core.shared.sources() ++ versionSources ++ epochSources
+    super.sources() ++ core.shared.sources() ++ core.`jvm-native`.sources() ++ versionSources ++
+      epochSources
   }
   def moduleDeps = super.moduleDeps ++ Seq(
     util.jvm()
@@ -517,7 +520,7 @@ trait CoreJvm extends Core with CoreJvmBase with Shading with DataClassModule
   def commitHash = `build-util`.commitHash
   object test extends CrossSbtTests with CsTests with CrossJvmCiTests {
     def sources = Task {
-      super.sources() ++ core.shared.testSources()
+      super.sources() ++ core.shared.testSources() ++ core.`jvm-native`.testSources()
     }
     def mvnDeps = super.mvnDeps() ++ Seq(
       Deps.jol
@@ -548,6 +551,27 @@ trait CoreJs extends Core with CsScalaJsModule with Scala3DataClassModule {
     }
     def jsEnvConfig = Task {
       JsTests.jsEnvConfig(super.jsEnvConfig(), forkEnv())
+    }
+  }
+}
+
+// Published as snapshots only until the Native public API is settled
+trait CoreNative extends Core with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def sources = Task {
+    super.sources() ++ core.shared.sources() ++ core.shared.sourcesScala213() ++
+      core.shared.sourcesScala3() ++ core.`jvm-native`.sources()
+  }
+  def moduleDeps = super.moduleDeps ++ Seq(
+    util.native
+  )
+  def commitHash = `build-util`.commitHash
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ core.shared.testSources() ++ core.`jvm-native`.testSources()
     }
   }
 }
