@@ -553,9 +553,7 @@ private[net] object CurlEngine {
             val p = req.url.parsedUri.getPort
             if (p > 0) p else if (req.url.getProtocol == "https") 443 else 80
           }
-          new IOException(
-            s"Proxy ${proxy.host}:${proxy.port} refused CONNECT to $host:$port: HTTP $connectCode"
-          )
+          HttpConnection.proxyRefused(proxy, host, port, connectCode)
         case None =>
           new IOException(s"$detail (HTTP $connectCode)")
       }

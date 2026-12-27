@@ -151,6 +151,17 @@ private[coursier] object HttpConnection {
     else
       new CurlConnection(url, proxyOpt, caFileOpt)
 
+  /** The error for a proxy that didn't let us connect to `host`
+    *
+    * Has the same "407 Proxy Authentication Required" as the errors of the JVM.
+    */
+  private[net] def proxyRefused(proxy: Proxy, host: String, port: Int, code: Int): IOException = {
+    val status = if (code == 407) s"$code Proxy Authentication Required" else code.toString
+    new IOException(
+      s"Proxy ${proxy.host}:${proxy.port} refused CONNECT to $host:$port: HTTP $status"
+    )
+  }
+
   /** Parses a status line, like `HTTP/1.1 200 OK`, into the status code and message
     *
     * Returns `None` if `line` isn't a status line.

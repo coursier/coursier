@@ -311,12 +311,8 @@ private[net] final class WinHttpConnection(
       }
 
       val (code, message, headers) = response
-      if (code == 407 && proxyOpt.nonEmpty && isHttps) {
-        val proxy = proxyOpt.get
-        throw new IOException(
-          s"Proxy ${proxy.host}:${proxy.port} refused CONNECT to ${uri.getHost}:$port: HTTP $code"
-        )
-      }
+      if (code == 407 && proxyOpt.nonEmpty && isHttps)
+        throw HttpConnection.proxyRefused(proxyOpt.get, uri.getHost, port, code)
 
       val body = new WinHttpBodyStream(request, connectHandle, url)
       request = null

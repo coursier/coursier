@@ -128,6 +128,24 @@ object HttpConnectionTests extends TestSuite {
     }
 
     test("URL and HttpConnection") {
+      test("user info of file URLs with unencoded paths") {
+        assert(URL("file:/tmp/my repo").getUserInfo == null)
+        assert(URL("https://user:pass@example.com/a").getUserInfo == "user:pass")
+      }
+
+      test("IPv6 hosts get brackets") {
+        val expected = URL("http://[::1]:8080/repo")
+        assert(new URL("http", "::1", 8080, "/repo") == expected)
+        assert(new URL("http", "[::1]", 8080, "/repo") == expected)
+        assert(new URL("http", "example.com", -1, "/repo") == URL("http://example.com/repo"))
+      }
+
+      test("no authority without a host") {
+        // like java.net.URL
+        assert(new URL("file", null, -1, "/tmp/foo").toString == "file:/tmp/foo")
+        assert(new URL("file", "", -1, "/tmp/foo").toString == "file:/tmp/foo")
+      }
+
       test("URL.apply validates http/https URI syntax eagerly") {
         assertThrows[MalformedURLException] {
           URL("http://[broken")
@@ -290,7 +308,7 @@ object HttpConnectionTests extends TestSuite {
                 case e: IOException => e
               }
               finally conn.disconnect()
-            assert(ex.getMessage.contains("407"))
+            assert(ex.getMessage.contains("407 Proxy Authentication Required"))
           }
           finally {
             server.close()
