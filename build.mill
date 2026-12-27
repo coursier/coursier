@@ -421,8 +421,11 @@ object `execve-test` extends CoursierJavaModule with coursierbuild.Launchers.CsJ
   }
 }
 
-object jvm     extends Cross[Jvm](ScalaVersions.allButScala212)
-object install extends Install
+object jvm extends Cross[Jvm](ScalaVersions.allButScala212)
+object install extends Install {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends InstallNative
+}
 
 object docker extends Cross[Docker](Seq(ScalaVersions.scala3))
 
@@ -1090,6 +1093,9 @@ trait Install extends CsModule
     super.mimaPreviousVersions().filter(_ != "2.0.16")
   }
   def artifactName = "coursier-install"
+  def sources = Task {
+    super.sources() ++ install.`jvm-native`.sources()
+  }
   // former argonaut codecs, replaced by jsoniter-scala ones
   def mimaBinaryIssueFilters = super.mimaBinaryIssueFilters() ++ Seq(
     ProblemFilter.exclude[DirectMissingMethodProblem]("coursier.install.RawAppDescriptor.encoder"),
@@ -1139,6 +1145,9 @@ trait Install extends CsModule
     Deps.jsoniterCore(scalaVersion())
   )
   object test extends SbtTests with CsScalaTests with CsResourcesTests with JvmCiTests {
+    def sources = Task {
+      super.sources() ++ install.`jvm-native`.testSources()
+    }
     def testDataDir             = tests.shared.testDataDir
     def testHandmadeMetadataDir = tests.handmadeMetadata
     def testMetadataDir         = tests.metadata
@@ -1157,6 +1166,39 @@ trait Install extends CsModule
       super.forkArgs() ++ Seq(
         s"-Dtest.http-server.classpath=$httpServerCp"
       )
+    }
+  }
+}
+
+/** The parts of `install` that Scala Native supports: channels and app descriptors.
+  *
+  * Installing applications needs `launcher`, `jvm`, and `env`, that are JVM-only for now.
+  */
+trait InstallNative extends CsModule with CsScalaNativeModule with Scala3DataClassModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-install"
+  def sources = Task {
+    super.sources() ++ install.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    coursier.native
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
+  )
+  def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.catsCore,
+    Deps.jsoniterCore(scalaVersion())
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def moduleDeps = super.moduleDeps ++ Seq(
+      `test-cache`.native
+    )
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ install.`jvm-native`.testSources()
     }
   }
 }
