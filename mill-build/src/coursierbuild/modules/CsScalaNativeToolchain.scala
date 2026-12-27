@@ -20,6 +20,14 @@ import mill._, mill.api.BuildCtx, mill.scalanativelib._
   */
 trait CsScalaNativeToolchain extends ScalaNativeModule {
 
+  // Mill puts external dependencies first in class paths. We want the classes of our own modules to be
+  // picked over those of external dependencies, so that util.native can override one of
+  // jsoniter-scala, see ByteArrayAccess.scala there.
+  def runClasspath = Task {
+    val (fromModules, external) = super.runClasspath().partition(ref => os.isDir(ref.path))
+    fromModules ++ external
+  }
+
   def mingwToolchain: T[Option[String]] = Task.Input {
     Task.env.get("COURSIER_MINGW_TOOLCHAIN").filter(_.nonEmpty)
   }
