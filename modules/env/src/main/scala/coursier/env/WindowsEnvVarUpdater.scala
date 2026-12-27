@@ -19,10 +19,7 @@ import scala.jdk.CollectionConverters._
   useJni: Option[Boolean] = None
 ) extends EnvVarUpdater {
 
-  private lazy val useJni0 = useJni.getOrElse {
-    // FIXME Should be coursier.paths.Util.useJni(), but it's not available from here.
-    !System.getProperty("coursier.jni", "").equalsIgnoreCase("false")
-  }
+  private lazy val useJni0 = useJni.getOrElse(PlatformWindowsEnvVars.enabledByDefault)
 
   // https://stackoverflow.com/questions/9546324/adding-directory-to-path-environment-variable-in-windows/29109007#29109007
   // https://docs.microsoft.com/fr-fr/dotnet/api/system.environment.getenvironmentvariable?view=netframework-4.8#System_Environment_GetEnvironmentVariable_System_String_System_EnvironmentVariableTarget_
@@ -30,7 +27,7 @@ import scala.jdk.CollectionConverters._
 
   private def getEnvironmentVariable(name: String): Option[String] =
     if (useJni0)
-      Option(coursier.jniutils.WindowsEnvironmentVariables.get(name))
+      PlatformWindowsEnvVars.get(name)
     else {
       val output = powershellRunner
         .runScript(WindowsEnvVarUpdater.getEnvVarScript(name))
@@ -43,13 +40,13 @@ import scala.jdk.CollectionConverters._
 
   private def setEnvironmentVariable(name: String, value: String): Unit =
     if (useJni0)
-      coursier.jniutils.WindowsEnvironmentVariables.set(name, value)
+      PlatformWindowsEnvVars.set(name, value)
     else
       powershellRunner.runScript(WindowsEnvVarUpdater.setEnvVarScript(name, value))
 
   private def clearEnvironmentVariable(name: String): Unit =
     if (useJni0)
-      coursier.jniutils.WindowsEnvironmentVariables.delete(name)
+      PlatformWindowsEnvVars.delete(name)
     else
       powershellRunner.runScript(WindowsEnvVarUpdater.clearEnvVarScript(name))
 
@@ -188,7 +185,7 @@ object WindowsEnvVarUpdater {
     * PATH.
     *
     * Windows only expands those references in values stored as `REG_EXPAND_SZ`, which
-    * [[coursier.jniutils.WindowsEnvironmentVariables]] does, but not the powershell fallback of
+    * `coursier.jniutils.WindowsEnvironmentVariables` does, but not the powershell fallback of
     * [[WindowsEnvVarUpdater]].
     */
   def javaHomeBinRef: String =
