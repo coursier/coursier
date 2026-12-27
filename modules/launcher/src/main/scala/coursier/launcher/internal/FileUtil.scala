@@ -48,26 +48,31 @@ private[coursier] object FileUtil {
         os.close()
   }
 
+  // On file systems without POSIX permissions, such as those of Windows, the JDK throws
+  // UnsupportedOperationException when reading these, but Scala Native a NullPointerException
+  private def supportsPosixPermissions(path: Path): Boolean =
+    path.getFileSystem.supportedFileAttributeViews().contains("posix")
+
   def tryMakeExecutable(path: Path): Boolean =
-    try {
-      val perms = Files.getPosixFilePermissions(path).asScala.toSet
+    try supportsPosixPermissions(path) && {
+        val perms = Files.getPosixFilePermissions(path).asScala.toSet
 
-      var newPerms = perms
-      if (perms(PosixFilePermission.OWNER_READ))
-        newPerms += PosixFilePermission.OWNER_EXECUTE
-      if (perms(PosixFilePermission.GROUP_READ))
-        newPerms += PosixFilePermission.GROUP_EXECUTE
-      if (perms(PosixFilePermission.OTHERS_READ))
-        newPerms += PosixFilePermission.OTHERS_EXECUTE
+        var newPerms = perms
+        if (perms(PosixFilePermission.OWNER_READ))
+          newPerms += PosixFilePermission.OWNER_EXECUTE
+        if (perms(PosixFilePermission.GROUP_READ))
+          newPerms += PosixFilePermission.GROUP_EXECUTE
+        if (perms(PosixFilePermission.OTHERS_READ))
+          newPerms += PosixFilePermission.OTHERS_EXECUTE
 
-      if (newPerms != perms)
-        Files.setPosixFilePermissions(
-          path,
-          newPerms.asJava
-        )
+        if (newPerms != perms)
+          Files.setPosixFilePermissions(
+            path,
+            newPerms.asJava
+          )
 
-      true
-    }
+        true
+      }
     catch {
       case _: UnsupportedOperationException =>
         false
