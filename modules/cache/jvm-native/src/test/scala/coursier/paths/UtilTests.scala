@@ -2,7 +2,7 @@ package coursier.paths
 
 import java.io.File
 import java.nio.file.{Files, Path}
-import java.util.Properties
+import java.util.{LinkedHashMap, Properties}
 
 import utest._
 
@@ -67,6 +67,18 @@ object UtilTests extends TestSuite {
           .sorted
         val expected = Seq("something" -> "value")
         assert(toSet == expected)
+      }
+
+      test("optional value and value for the same key") {
+        val map = new LinkedHashMap[String, String]
+        map.put("root", "X")
+        map.put("other", "Y")
+        map.put("a?", "${root}")
+        map.put("b", "${a}")
+        map.put("a", "${other}")
+        val res      = Util.expandProperties(new Properties, map).asScala.toMap
+        val expected = Map("root" -> "X", "other" -> "Y", "a" -> "Y", "b" -> "Y")
+        assert(res == expected)
       }
     }
   }
