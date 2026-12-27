@@ -1592,7 +1592,9 @@ trait CliNative extends CsModule with CsScalaNativeModule {
     super.sources() ++ cli.`jvm-native`.sources()
   }
   def moduleDeps = Seq(
+    `archive-cache`.native,
     coursier.native,
+    exec.native,
     install.native
   )
   def compileMvnDeps = super.compileMvnDeps() ++ Seq(

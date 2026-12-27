@@ -2,15 +2,13 @@ package coursier.cli
 
 import caseapp.core.app.CommandsEntryPoint
 import caseapp.core.help.HelpFormat
-
-import scala.scalanative.libc.signal
-import scala.scalanative.meta.LinktimeInfo
-import scala.scalanative.posix.signal.SIGPIPE
+import coursier.exec.Sigpipe
 
 /** The Scala Native entry point.
   *
-  * Only has the commands that need the `core`, `cache`, and `coursier` modules, and the channel and
-  * app descriptor parts of `install`: the other ones depend on modules that are JVM-only for now.
+  * Only has the commands that need the `core`, `cache`, `archive-cache`, and `coursier` modules,
+  * and the channel and app descriptor parts of `install`: the other ones depend on modules that are
+  * JVM-only for now.
   */
 object Coursier extends CommandsEntryPoint {
 
@@ -54,8 +52,7 @@ object Coursier extends CommandsEntryPoint {
   override def main(args: Array[String]): Unit = {
 
     // Get write errors rather than being killed when writing to closed sockets or pipes
-    if (!LinktimeInfo.isWindows)
-      signal.signal(SIGPIPE, signal.SIG_IGN)
+    Sigpipe.handle()
 
     val csArgs = processJvmArgs(args)
 
