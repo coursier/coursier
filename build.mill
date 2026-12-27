@@ -378,6 +378,7 @@ object interop extends Module {
 }
 
 object exec extends Exec {
+  object native extends ExecNative
   object test extends JavaTests with CsScalaTests with JvmCiTests {
     def scalaVersion = ScalaVersions.scala213
     // The tests that need these don't run on Windows, so don't build the native image there
@@ -1270,6 +1271,11 @@ trait Jvm extends CrossSbtModule with CsModule
       "COURSIER_JVM_TESTS_MOCK_CACHE" -> mockCache().path.toString
     )
   }
+}
+
+/** The API of `exec` that coursier uses, calling the C library directly */
+trait ExecNative extends CsModule with CsScalaNativeModule with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-exec"
 }
 
 trait Exec extends JavaModule with CoursierPublishModule with CsMima {
