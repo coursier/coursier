@@ -2,10 +2,11 @@ package coursier.launcher
 
 import java.io.{ByteArrayInputStream, File, OutputStream}
 import java.nio.file.{Files, Path}
-import java.util.jar.{Attributes => JarAttributes, JarOutputStream}
-import java.util.zip.{CRC32, ZipEntry, ZipFile, ZipOutputStream}
+import java.util.jar.{Attributes => JarAttributes}
+import java.util.zip.{CRC32, ZipEntry, ZipOutputStream}
 
-import coursier.launcher.internal.{FileUtil, WrappedZipInputStream, Zip}
+import coursier.launcher.internal.{FileUtil, PlatformLauncher, WrappedZipInputStream, Zip}
+import coursier.launcher.internal.zip.ZipFile
 
 import scala.collection.mutable
 
@@ -88,7 +89,7 @@ object AssemblyGenerator extends Generator[Parameters.Assembly] {
     var zos: ZipOutputStream = null
 
     try {
-      zos = new JarOutputStream(output, manifest)
+      zos = PlatformLauncher.jarOutputStream(output, manifest)
       writeEntries(jars.map(Right(_)), zos, rules, extraZipEntries)
     }
     finally if (zos != null)

@@ -6,7 +6,7 @@ import java.nio.file.Path
 import java.util.jar.{Attributes, JarFile, Manifest}
 import java.util.zip.{CRC32, ZipEntry, ZipException, ZipOutputStream}
 
-import coursier.launcher.internal.{FileUtil, WrappedZipInputStream}
+import coursier.launcher.internal.{FileUtil, PlatformLauncher, WrappedZipInputStream}
 
 object BootstrapGenerator extends Generator[Parameters.Bootstrap] {
 
@@ -21,7 +21,7 @@ object BootstrapGenerator extends Generator[Parameters.Bootstrap] {
       for (p <- parameters.finalPreambleOpt.map(_.value))
         os.write(p)
 
-      val zos = new ZipOutputStream(os)
+      val zos = PlatformLauncher.zipOutputStream(os)
 
       val content0 =
         if (parameters.hybridAssembly)
@@ -99,8 +99,7 @@ object BootstrapGenerator extends Generator[Parameters.Bootstrap] {
         val is =
           Thread.currentThread().getContextClassLoader.getResourceAsStream(bootstrapResourcePath)
         if (is == null) {
-          val is0 =
-            BootstrapGenerator.getClass.getClassLoader.getResourceAsStream(bootstrapResourcePath)
+          val is0 = PlatformLauncher.resource(BootstrapGenerator.getClass, bootstrapResourcePath)
           if (is0 == null)
             throw new FileNotFoundException(s"Resource $bootstrapResourcePath")
           else
@@ -110,7 +109,11 @@ object BootstrapGenerator extends Generator[Parameters.Bootstrap] {
           is
       }
 
-    val bootstrapZip = WrappedZipInputStream.create(new ByteArrayInputStream(bootstrapJar))
+    val bootstrapEntries = {
+      val bootstrapZip = WrappedZipInputStream.create(new ByteArrayInputStream(bootstrapJar))
+      try bootstrapZip.entriesWithData().toVector
+      finally bootstrapZip.close()
+    }
 
     // The manifest, whether it comes from extraZipEntries or from the bootstrap launcher, gets
     // manifestAttributes
@@ -138,7 +141,7 @@ object BootstrapGenerator extends Generator[Parameters.Bootstrap] {
         wroteManifest = true
     }
 
-    for ((ent0, data0) <- bootstrapZip.entriesWithData()) {
+    for ((ent0, data0) <- bootstrapEntries) {
       val (ent, data) = manifestEntry(ent0, data0)
       val writeData =
         try {
@@ -151,7 +154,7 @@ object BootstrapGenerator extends Generator[Parameters.Bootstrap] {
           case _: ZipException if ent.isDirectory =>
             // likely a duplicate entry error, ignoring it for directories
             false
-          case e: ZipException if e.getMessage.startsWith("duplicate entry") =>
+          case e: ZipException if PlatformLauncher.isDuplicateEntry(e) =>
             // bootstrap entry already in user entries, assuming the user entry will work fine
             false
         }

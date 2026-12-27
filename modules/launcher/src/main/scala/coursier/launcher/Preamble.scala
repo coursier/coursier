@@ -3,10 +3,11 @@ package coursier.launcher
 import dataclass.{data, since}
 
 import java.io.InputStream
-import java.nio.charset.{Charset, StandardCharsets}
+import java.nio.charset.StandardCharsets
+
+import coursier.launcher.internal.PlatformLauncher
 
 import scala.io.{Codec, Source}
-import scala.util.control.NonFatal
 
 @data(
   deprecatedSetters = true,
@@ -117,7 +118,7 @@ import scala.util.control.NonFatal
         .mkString
     )
 
-    content0.getBytes(Preamble.batCharset)
+    Preamble.batEncode(content0)
   }
 
   def value: Array[Byte] =
@@ -140,16 +141,14 @@ object Preamble {
     var is: InputStream = null
 
     try {
-      is = getClass
-        .getClassLoader
-        .getResourceAsStream(path)
+      is = PlatformLauncher.resource(getClass, path)
       Source.fromInputStream(is)(Codec.UTF8).mkString
     }
     finally if (is != null)
         is.close()
   }
 
-  /** The charset to write a .bat with.
+  /** Encodes the content of a .bat.
     *
     * cmd.exe parses batch files in the console code page, which a console starts out with set to
     * the system OEM code page - neither the JVM default charset nor the ANSI code page that
@@ -162,17 +161,8 @@ object Preamble {
     * has no charset for the code page. That last one happens in a native image built without
     * -H:+AddAllCharsets, which carries UTF-8 but no legacy code page.
     */
-  private lazy val batCharset: Charset = {
-    val fromOs =
-      if (coursier.paths.Util.useJni())
-        try Option(coursier.jniutils.WindowsCodePages.oemCharset())
-        catch {
-          case NonFatal(_) => None
-        }
-      else
-        None
-    fromOs.getOrElse(StandardCharsets.UTF_8)
-  }
+  private def batEncode(content: String): Array[Byte] =
+    PlatformLauncher.oemEncode(content).getOrElse(content.getBytes(StandardCharsets.UTF_8))
 
   private def checkValue(value: String, forbidden: Char => Boolean, what: String): Unit =
     for (c <- value.find(forbidden))

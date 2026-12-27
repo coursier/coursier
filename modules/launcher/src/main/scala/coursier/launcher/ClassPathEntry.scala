@@ -4,7 +4,8 @@ import dataclass.{data, since}
 
 import java.math.BigInteger
 import java.nio.file.{Files, Path}
-import java.security.MessageDigest
+
+import coursier.launcher.internal.PlatformLauncher
 
 import scala.util.Using
 
@@ -41,7 +42,7 @@ object ClassPathEntry {
 
   /** Hex-encoded SHA-256 of a file, in the format `Url.sha256` expects */
   def sha256(file: Path): String = {
-    val md = MessageDigest.getInstance("SHA-256")
+    val md = PlatformLauncher.sha256Digest()
     Using.resource(Files.newInputStream(file)) { is =>
       val buf  = Array.ofDim[Byte](16384)
       var read = -1

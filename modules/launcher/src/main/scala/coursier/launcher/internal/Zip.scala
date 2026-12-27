@@ -1,6 +1,8 @@
 package coursier.launcher.internal
 
-import java.util.zip.{ZipEntry, ZipFile}
+import java.util.zip.ZipEntry
+
+import coursier.launcher.internal.zip.ZipFile
 
 import scala.jdk.CollectionConverters._
 
