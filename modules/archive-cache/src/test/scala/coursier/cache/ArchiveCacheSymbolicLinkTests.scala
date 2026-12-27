@@ -1,42 +1,26 @@
 package coursier.cache
 
 import coursier.cache.TestUtil._
+import coursier.cache.internal.PlatformUnArchiver.ArchiverException
 import coursier.paths.CachePath
 import coursier.util.{Artifact, Task}
-import org.apache.commons.compress.archivers.tar.{
-  TarArchiveEntry,
-  TarArchiveOutputStream,
-  TarConstants
-}
-import org.codehaus.plexus.archiver.ArchiverException
 import utest._
 
-import java.nio.charset.StandardCharsets
-
-import scala.util.{Failure, Properties, Try, Using}
+import scala.util.{Failure, Properties, Try}
 
 object ArchiveCacheSymbolicLinkTests extends TestSuite {
 
   private def writeTar(dest: os.Path, entries: Seq[(String, Either[String, String])]): Unit =
-    Using.resource(new TarArchiveOutputStream(os.write.outputStream(dest, createFolders = true))) {
-      tos =>
-        for ((name, content) <- entries)
-          content match {
-            case Left(text) =>
-              val bytes = text.getBytes(StandardCharsets.UTF_8)
-              // keeps the leading '/' of absolute paths
-              val entry = new TarArchiveEntry(name, true)
-              entry.setSize(bytes.length)
-              tos.putArchiveEntry(entry)
-              tos.write(bytes)
-              tos.closeArchiveEntry()
-            case Right(target) =>
-              val entry = new TarArchiveEntry(name, TarConstants.LF_SYMLINK)
-              entry.setLinkName(target)
-              tos.putArchiveEntry(entry)
-              tos.closeArchiveEntry()
-          }
-    }
+    os.write.over(
+      dest,
+      TestArchives.tar {
+        entries.map {
+          case (name, Left(text))    => TestEntry(name, text)
+          case (name, Right(target)) => TestEntry.link(name, target)
+        }
+      },
+      createFolders = true
+    )
 
   private final case class Setup(
     archiveCache: ArchiveCache[Task],

@@ -2,16 +2,13 @@ package coursier.cache
 
 import coursier.cache.TestUtil._
 import coursier.util.{Artifact, Task}
-import org.apache.commons.compress.archivers.tar.{TarArchiveEntry, TarArchiveOutputStream}
-import org.apache.commons.compress.archivers.zip.{ZipArchiveEntry, ZipArchiveOutputStream}
-import org.codehaus.plexus.components.io.attributes.AttributeUtils
 import utest._
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 
-import scala.util.{Properties, Using}
+import scala.util.Properties
 
 object ArchiveCachePermissionsTests extends TestSuite {
 
@@ -39,44 +36,29 @@ object ArchiveCachePermissionsTests extends TestSuite {
     entries.map {
       case (name, mode) =>
         val perms = octal(mode) & octal("777") & ~umask
-        name -> PosixFilePermissions.toString(AttributeUtils.getPermissions(perms))
+        name -> permissions(perms)
     }.toMap
 
   private def content(name: String): Array[Byte] =
     s"content of $name".getBytes(StandardCharsets.UTF_8)
 
-  private def writeTar(dest: os.Path): Unit =
-    Using.resource(new TarArchiveOutputStream(os.write.outputStream(dest, createFolders = true))) {
-      tos =>
-        for ((name, mode) <- entries) {
-          val bytes = content(name)
-          val entry = new TarArchiveEntry(name)
-          entry.setSize(bytes.length)
-          entry.setMode(octal(mode))
-          tos.putArchiveEntry(entry)
-          tos.write(bytes)
-          tos.closeArchiveEntry()
-        }
+  private def testEntries: Seq[TestEntry] =
+    entries.map {
+      case (name, mode) =>
+        TestEntry(name, content(name), mode = Some(octal(mode)))
     }
 
-  private def writeZip(dest: os.Path): Unit =
-    Using.resource(new ZipArchiveOutputStream(os.write.outputStream(dest, createFolders = true))) {
-      zos =>
-        for ((name, mode) <- entries) {
-          val entry = new ZipArchiveEntry(name)
-          entry.setUnixMode(octal(mode))
-          zos.putArchiveEntry(entry)
-          zos.write(content(name))
-          zos.closeArchiveEntry()
-        }
-    }
+  private def permissions(mode: Int): String =
+    "rwxrwxrwx".zipWithIndex
+      .map { case (c, idx) => if ((mode & (1 << (8 - idx))) == 0) '-' else c }
+      .mkString
 
-  private def check(archiveName: String, write: os.Path => Unit): Unit =
+  private def check(archiveName: String, archiveContent: Array[Byte]): Unit =
     withTmpDir { dir =>
       val archiveCache = ArchiveCache.create[Task]((dir / "arc").toIO)
         .copy(cache = FileCache[Task]((dir / "cache").toIO))
       val archive = dir / "archives" / archiveName
-      write(archive)
+      os.write(archive, archiveContent, createFolders = true)
       val artifact = Artifact(archive.toNIO.toUri.toASCIIString)
       val extracted = archiveCache.get(artifact).unsafeRun()(archiveCache.cache.ec)
         .fold(e => throw new Exception(e), os.Path(_))
@@ -97,10 +79,10 @@ object ArchiveCachePermissionsTests extends TestSuite {
     else
       Tests {
         test("tar") {
-          check("archive.tar", writeTar)
+          check("archive.tar", TestArchives.tar(testEntries))
         }
         test("zip") {
-          check("archive.zip", writeZip)
+          check("archive.zip", TestArchives.zip(testEntries))
         }
       }
 }

@@ -1,42 +1,32 @@
 package coursier.cache
 
 import coursier.cache.TestUtil._
+import coursier.cache.internal.PlatformUnArchiver.ArchiverException
 import coursier.util.{Artifact, Task}
-import org.apache.commons.compress.archivers.zip.{ZipArchiveEntry, ZipArchiveOutputStream}
-import org.codehaus.plexus.archiver.ArchiverException
 import utest._
 
 import java.nio.charset.StandardCharsets
 import java.nio.{ByteBuffer, ByteOrder}
 
-import scala.util.{Failure, Properties, Try, Using}
+import scala.util.{Failure, Properties, Try}
 
 object ArchiveCacheZipSymbolicLinkTests extends TestSuite {
 
-  private def symlinkMode = 0x8000 | 0x2000 | 0x1ff // S_IFLNK | 0777
-
   // entries: name -> Left(file content) or Right(symbolic link target)
-  private def writeZip(dest: os.Path, entries: Seq[(String, Either[String, Array[Byte]])]): Unit = {
-    os.makeDir.all(dest / os.up)
-    Using.resource(new ZipArchiveOutputStream(dest.toIO)) { zos =>
-      for ((name, content) <- entries) {
-        val entry = new ZipArchiveEntry(name)
-        val bytes = content match {
-          case Left(text) => text.getBytes(StandardCharsets.UTF_8)
-          case Right(target) =>
-            entry.setUnixMode(symlinkMode)
-            target
+  private def writeZip(dest: os.Path, entries: Seq[(String, Either[String, Array[Byte]])]): Unit =
+    os.write(
+      dest,
+      TestArchives.zip {
+        entries.map {
+          case (name, Left(text))    => TestEntry(name, text)
+          case (name, Right(target)) => TestEntry.link(name, target)
         }
-        zos.putArchiveEntry(entry)
-        zos.write(bytes)
-        zos.closeArchiveEntry()
-      }
-      zos.finish()
-    }
-  }
+      },
+      createFolders = true
+    )
 
   // Changes the uncompressed size of all entries in the central directory of a zip archive,
-  // where commons-compress' ZipFile reads it from
+  // where it's read from
   private def fakeUncompressedSize(zip: os.Path, size: Int): Unit = {
     val bytes = os.read.bytes(zip)
     val buf   = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -63,8 +53,8 @@ object ArchiveCacheZipSymbolicLinkTests extends TestSuite {
   private def checkRejected(dir: os.Path, zip: os.Path): Unit = {
     Try(get(dir, zip)) match {
       case Failure(ex: ArchiverException) =>
-        // rejected by our check, before plexus-archiver reads the link target in memory
-        assert(ex.getMessage.contains("has a target longer than 4096 bytes"))
+        // rejected before the link target is fully read in memory
+        assert(PlatformTestUtil.hugeLinkErrors.exists(ex.getMessage.contains(_)))
       case other =>
         throw new Exception(s"Expected extraction to fail, got $other")
     }

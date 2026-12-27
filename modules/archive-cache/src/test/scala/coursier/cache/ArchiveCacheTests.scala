@@ -1,6 +1,7 @@
 package coursier.cache
 
 import coursier.cache.TestUtil._
+import coursier.cache.internal.PlatformUnArchiver.ArchiverException
 import coursier.core.Authentication
 import coursier.util.{Artifact, Task}
 import utest._
@@ -75,14 +76,14 @@ abstract class ArchiveCacheTests extends TestSuite {
     }
 
     test("txz") {
-      checkArchiveHas(
+      if (TestArchives.supportsAllCompressions) checkArchiveHas(
         "https://ftp.gnu.org/gnu/hello/hello-2.7.tar.xz",
         os.sub / "hello-2.7/src/hello.c"
       )
     }
 
     test("zst") {
-      checkArchiveHas(
+      if (TestArchives.supportsAllCompressions) checkArchiveHas(
         "https://archive.archlinux.org/packages/b/busybox/busybox-1.36.1-2-x86_64.pkg.tar.zst",
         os.sub / "usr/bin/busybox"
       )
@@ -96,7 +97,7 @@ abstract class ArchiveCacheTests extends TestSuite {
     }
 
     test("xz") {
-      checkArchiveHas(
+      if (TestArchives.supportsAllCompressions) checkArchiveHas(
         "https://github.com/xz-mirror/xz/raw/refs/heads/master/tests/files/good-1-check-sha256.xz",
         os.sub
       )
@@ -142,13 +143,13 @@ abstract class ArchiveCacheTests extends TestSuite {
 
     test("archive in archive") {
       test {
-        checkArchiveHas(
+        if (TestArchives.supportsAllCompressions) checkArchiveHas(
           "https://github.com/VirtusLab/scala-cli/releases/download/v1.7.1/scala-cli-x86_64-pc-linux.deb!data.tar.zst!usr/bin/scala-cli"
         )
       }
 
       test {
-        checkArchiveHas(
+        if (TestArchives.supportsAllCompressions) checkArchiveHas(
           "https://github.com/VirtusLab/scala-cli/releases/download/v1.7.1/scala-cli-x86_64-pc-linux.deb!data.tar.zst!",
           os.sub / "usr/bin/scala-cli"
         )
@@ -298,7 +299,7 @@ abstract class ArchiveCacheTests extends TestSuite {
             false
           }
           catch {
-            case err: org.codehaus.plexus.archiver.ArchiverException =>
+            case err: ArchiverException =>
               pprint.err.log(err)
               true
             case err: java.util.zip.ZipException =>

@@ -2,84 +2,43 @@ package coursier.cache
 
 import coursier.cache.TestUtil._
 import coursier.util.{Artifact, Task}
-import org.apache.commons.compress.archivers.ArchiveOutputStream
-import org.apache.commons.compress.archivers.ar.{ArArchiveEntry, ArArchiveOutputStream}
-import org.apache.commons.compress.archivers.tar.{TarArchiveEntry, TarArchiveOutputStream}
-import org.apache.commons.compress.archivers.zip.{ZipArchiveEntry, ZipArchiveOutputStream}
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
-import org.apache.commons.compress.compressors.xz.XZCompressorOutputStream
-import org.apache.commons.compress.compressors.zstandard.ZstdCompressorOutputStream
 import utest._
 
-import java.io.{ByteArrayOutputStream, OutputStream}
+import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 
 import scala.util.{Failure, Properties, Success, Try, Using}
 
 object ArchiveCacheLimitsTests extends TestSuite {
 
+  PlatformTestUtil.handleSigpipe()
+
   // highly compressible content, a few KB once compressed
   private val bigSize = 4 * 1024 * 1024
   private def zeros   = new Array[Byte](bigSize)
 
-  private def compressed(wrap: OutputStream => OutputStream)(content: Array[Byte]): Array[Byte] = {
+  private def gzip(content: Array[Byte]): Array[Byte] = {
     val baos = new ByteArrayOutputStream
-    Using.resource(wrap(baos))(_.write(content))
+    Using.resource(new GZIPOutputStream(baos))(_.write(content))
     baos.toByteArray
   }
-  private val gzip  = compressed(new GZIPOutputStream(_)) _
-  private val bzip2 = compressed(new BZip2CompressorOutputStream(_)) _
-  private val zstd  = compressed(new ZstdCompressorOutputStream(_)) _
-  private val xz    = compressed(new XZCompressorOutputStream(_)) _
 
-  private def archive[E <: org.apache.commons.compress.archivers.ArchiveEntry](
-    create: OutputStream => ArchiveOutputStream[E],
-    entry: (String, Int) => E
-  )(entries: Seq[(String, Array[Byte])]): Array[Byte] = {
-    val baos = new ByteArrayOutputStream
-    Using.resource(create(baos)) { aos =>
-      for ((name, content) <- entries) {
-        aos.putArchiveEntry(entry(name, content.length))
-        aos.write(content)
-        aos.closeArchiveEntry()
-      }
-      aos.finish()
-    }
-    baos.toByteArray
-  }
-  private val tar = archive[TarArchiveEntry](
-    os => new TarArchiveOutputStream(os),
-    { (name, size) =>
-      val e = new TarArchiveEntry(name)
-      e.setSize(size)
-      e
-    }
-  ) _
-  private val zip = archive[ZipArchiveEntry](
-    os => new ZipArchiveOutputStream(os),
-    (name, _) => new ZipArchiveEntry(name)
-  ) _
-  private val ar = archive[ArArchiveEntry](
-    os => new ArArchiveOutputStream(os),
-    (name, size) => new ArArchiveEntry(name, size.toLong)
-  ) _
+  private def testEntries(entries: Seq[(String, Array[Byte])]): Seq[TestEntry] =
+    entries.map { case (name, content) => TestEntry(name, content) }
+  private def tar(entries: Seq[(String, Array[Byte])]): Array[Byte] =
+    TestArchives.tar(testEntries(entries))
 
   // archive extension, and archive content
   private def multiFileArchives(entries: Seq[(String, Array[Byte])]): Seq[(String, Array[Byte])] =
-    Seq(
-      "tar"     -> tar(entries),
-      "tar.gz"  -> gzip(tar(entries)),
-      "tar.bz2" -> bzip2(tar(entries)),
-      "tar.zst" -> zstd(tar(entries)),
-      "tar.xz"  -> xz(tar(entries)),
-      "zip"     -> zip(entries),
-      "ar"      -> ar(entries)
-    )
+    tarArchives(entries) ++
+      TestArchives.xz.map(xz => "tar.xz" -> xz(tar(entries))).toSeq ++
+      Seq(
+        "zip" -> TestArchives.zip(testEntries(entries)),
+        "ar"  -> TestArchives.ar(testEntries(entries))
+      )
   private def singleFileArchives(content: Array[Byte]): Seq[(String, Array[Byte])] =
-    Seq(
-      "gz" -> gzip(content),
-      "xz" -> xz(content)
-    )
+    Seq("gz" -> gzip(content)) ++
+      TestArchives.xz.map(xz => "xz" -> xz(content)).toSeq
 
   private def withProp[T](name: String, value: String)(f: => T): T = {
     val former = sys.props.get(name)
@@ -148,11 +107,11 @@ object ArchiveCacheLimitsTests extends TestSuite {
   // no xz archives here either, as org.tukaani:xz isn't on the Scala 3 compile class path
   private def tarArchives(entries: Seq[(String, Array[Byte])]): Seq[(String, Array[Byte])] =
     Seq(
-      "tar"     -> tar(entries),
-      "tar.gz"  -> gzip(tar(entries)),
-      "tar.bz2" -> bzip2(tar(entries)),
-      "tar.zst" -> zstd(tar(entries))
-    )
+      "tar"    -> tar(entries),
+      "tar.gz" -> gzip(tar(entries))
+    ) ++
+      TestArchives.bzip2.map(bzip2 => "tar.bz2" -> bzip2(tar(entries))).toSeq ++
+      TestArchives.zstd.map(zstd => "tar.zst" -> zstd(tar(entries))).toSeq
 
   private def priviledged(maxSize: Long, maxEntries: Long): UnArchiver =
     UnArchiver.priviledgedTestMode(maxSize, maxEntries)
@@ -397,7 +356,7 @@ object ArchiveCacheLimitsTests extends TestSuite {
             }
       }
       test("invalid archive") {
-        // not a tar archive: commons-compress fails, and so does tar, as it gets a truncated stream
+        // not a tar archive: we fail to read it, and so does tar, as it gets a truncated stream
         val content = gzip(Array.tabulate[Byte](64 * 1024)(n => (n * 31 + 7).toByte))
         if (!Properties.isWin)
           withTmpDir { dir =>
@@ -408,7 +367,7 @@ object ArchiveCacheLimitsTests extends TestSuite {
           }
       }
       // tar exiting before having read all of its input, like bsdtar does at the end-of-archive
-      // marker, while the JVM still writes the rest of the tar stream to it
+      // marker, while we still write the rest of the tar stream to it
       // The archive is way bigger than a pipe buffer, so that writing to tar fails for sure.
       def tarExitingEarly(exitCode: Int): Try[Either[ArtifactError, os.Path]] =
         withTmpDir { dir =>
