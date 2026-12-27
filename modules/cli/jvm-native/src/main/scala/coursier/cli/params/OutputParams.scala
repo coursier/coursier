@@ -4,6 +4,7 @@ import caseapp.Tag
 import cats.data.{Validated, ValidatedNel}
 import cats.implicits._
 import coursier.cache.CacheLogger
+import coursier.cache.loggers.{FileTypeRefreshDisplay, RefreshLogger}
 import coursier.cli.options.OutputOptions
 
 final case class OutputParams(
@@ -15,8 +16,24 @@ final case class OutputParams(
   def logger(): CacheLogger =
     logger(byFileType = false)
   def logger(byFileType: Boolean): CacheLogger =
-    if (verbosity >= -1)
-      PlatformOutputParams.logger(this, byFileType)
+    if (verbosity >= -1) {
+
+      val loggerFallbackMode =
+        !progressBars && RefreshLogger.defaultFallbackMode
+
+      RefreshLogger.create(
+        System.err,
+        if (byFileType)
+          FileTypeRefreshDisplay.create(keepOnScreen = false)
+        else
+          RefreshLogger.defaultDisplay(
+            loggerFallbackMode,
+            quiet = verbosity == -1 || Option(System.getenv("CI")).nonEmpty
+          ),
+        logChanging = logChanging,
+        logPickedVersions = logPickedVersions
+      )
+    }
     else
       CacheLogger.nop
 }

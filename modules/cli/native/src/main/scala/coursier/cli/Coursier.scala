@@ -2,6 +2,7 @@ package coursier.cli
 
 import caseapp.core.app.CommandsEntryPoint
 import caseapp.core.help.HelpFormat
+import coursier.cache.internal.Console
 import coursier.exec.Sigpipe
 
 /** The Scala Native entry point.
@@ -56,6 +57,9 @@ object Coursier extends CommandsEntryPoint {
 
     // Get write errors rather than being killed when writing to closed sockets or pipes
     Sigpipe.handle()
+
+    // for progress bars and colors on Windows
+    Console.enableAnsiOutput()
 
     val csArgs = processJvmArgs(args)
 
