@@ -669,7 +669,8 @@ trait CacheNative extends Cache with CsScalaNativeModule with NativeDataClassMod
       cache.`jvm-native`.sources() ++ cache.`jvm-native`.sourcesScala3()
   }
   def moduleDeps = Seq(
-    util.native
+    util.native,
+    `scala-cli-config`.native
   )
   def mvnDeps = super.mvnDeps() ++ Seq(
     Deps.scalaJavaTime,
