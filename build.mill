@@ -1532,8 +1532,8 @@ trait Cli extends CsModule
 
 /** The Scala Native launcher, that only has some of the commands for now.
   *
-  * Everything it needs has to be reachable from `coursier` alone: `install`, `jvm`,
-  * `archive-cache`, etc. aren't cross-compiled to Native, so no command that needs these is
+  * Everything it needs has to be reachable from `coursier` and the Native subset of `install`:
+  * `jvm`, `archive-cache`, etc. aren't cross-compiled to Native, so no command that needs these is
   * available here.
   *
   * Built with [[ScalaVersions.scala3Native]] like the other Scala Native modules, while the JVM
@@ -1544,7 +1544,11 @@ trait CliNative extends CsModule with CsScalaNativeModule {
     super.sources() ++ cli.`jvm-native`.sources()
   }
   def moduleDeps = Seq(
-    coursier.native
+    coursier.native,
+    install.native
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
   )
   def mvnDeps = super.mvnDeps() ++ Seq(
     Deps.caseApp,
@@ -1763,7 +1767,12 @@ trait CliTests extends CsModule { self =>
   object `scala-native-tests` extends NativeTests {
     def cliLauncher = cli.native.nativeLink
     private def enabled =
-      Set("PackConfigTests.scala", "PackLauncherOptions.scala")
+      Set(
+        "PackConfigTests.scala",
+        "PackFetchTests.scala",
+        "PackLauncherOptions.scala",
+        "PackResolveTests.scala"
+      )
     def allSourceFiles = Task {
       super.allSourceFiles().filter(f => enabled(f.path.last))
     }

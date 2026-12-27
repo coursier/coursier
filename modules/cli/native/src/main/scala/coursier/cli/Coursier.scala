@@ -9,8 +9,8 @@ import scala.scalanative.posix.signal.SIGPIPE
 
 /** The Scala Native entry point.
   *
-  * Only has the commands that need the `core`, `cache`, and `coursier` modules: the other ones
-  * depend on modules that are JVM-only for now.
+  * Only has the commands that need the `core`, `cache`, and `coursier` modules, and the channel and
+  * app descriptor parts of `install`: the other ones depend on modules that are JVM-only for now.
   */
 object Coursier extends CommandsEntryPoint {
 
@@ -22,9 +22,13 @@ object Coursier extends CommandsEntryPoint {
 
   val commands = Seq(
     cat.Cat,
+    channel.Channel,
     config.Config,
     coursier.cli.complete.Complete,
+    fetch.Fetch,
     get.Get,
+    resolve.Resolve,
+    search.Search,
     version.Version
   )
 
