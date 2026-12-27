@@ -138,6 +138,10 @@ object cache extends Module {
   object js           extends CacheJs
   object native       extends CacheNative
 }
+// Scala CLI's config library, vendored for Scala Native, see modules/scala-cli-config/README.md
+object `scala-cli-config` extends Module {
+  object native extends ScalaCliConfigNative
+}
 object `archive-cache` extends Cross[ArchiveCache](ScalaVersions.allButScala212)
 object `benchmark` extends ScalaModule with JmhModule {
   def scalaVersion: mill.api.Task.Simple[String] = ScalaVersions.scala213
@@ -572,6 +576,26 @@ trait CoreNative extends Core with CsScalaNativeModule with NativeDataClassModul
     }
     def sources = Task {
       super.sources() ++ core.shared.testSources() ++ core.`jvm-native`.testSources()
+    }
+  }
+}
+
+// Published as snapshots only, as cache.native depends on it
+trait ScalaCliConfigNative extends CsModule with CsScalaNativeModule with CoursierPublishModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-scala-cli-config"
+  def moduleDeps = super.moduleDeps ++ Seq(
+    util.native
+  )
+  def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.jsoniterCore(scalaVersion())
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
     }
   }
 }
