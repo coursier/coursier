@@ -3,7 +3,6 @@ package coursier.cli.params
 import java.util.concurrent.ExecutorService
 
 import coursier.cache.{Cache, CacheLogger, FileCache, RemoteCache}
-import coursier.internal.InMemoryCache
 import coursier.util.Task
 
 import scala.concurrent.duration.Duration
@@ -32,18 +31,4 @@ trait PlatformCacheParams { self: CacheParams =>
         // FIXME Warn users if they customize that aren't going to be used
         other
     }
-
-  def cache(
-    pool: ExecutorService,
-    logger: CacheLogger,
-    inMemoryCache: Boolean
-  ): Cache[Task] = {
-
-    val c = cache(pool, logger)
-
-    if (inMemoryCache)
-      InMemoryCache(c, Task.sync)
-    else
-      c
-  }
 }

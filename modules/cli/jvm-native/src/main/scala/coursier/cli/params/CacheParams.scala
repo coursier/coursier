@@ -5,6 +5,7 @@ import java.util.concurrent.ExecutorService
 
 import coursier.cache._
 import coursier.credentials.Credentials
+import coursier.internal.InMemoryCache
 import coursier.util.{Sync, Task}
 
 import scala.concurrent.duration.Duration
@@ -98,5 +99,19 @@ final case class CacheParams(
       case other =>
         customizeOtherCache(other, pool, logger, overrideTtl, basicCustomizations)
     }
+  }
+
+  def cache(
+    pool: ExecutorService,
+    logger: CacheLogger,
+    inMemoryCache: Boolean
+  ): Cache[Task] = {
+
+    val c = cache(pool, logger)
+
+    if (inMemoryCache)
+      InMemoryCache(c, Task.sync)
+    else
+      c
   }
 }
