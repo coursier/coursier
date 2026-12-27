@@ -46,6 +46,20 @@ object InMemoryRepository {
     // E.g. https://github.com/NetLogo/NetLogo/releases/download/5.3.1/NetLogo.jar
     // returning 403s. Hence the second attempt below.
 
+    // Unlike URL#openConnection, follows redirections on Scala Native too
+    def httpConnection(method: String): URLConnection =
+      ConnectionBuilder(url.toString)
+        .copy(
+          followHttpToHttpsRedirections = cacheOpt.fold(false)(_.followHttpToHttpsRedirections),
+          followHttpsToHttpRedirections = cacheOpt.fold(false)(_.followHttpsToHttpRedirections),
+          sslSocketFactoryOpt = cacheOpt.flatMap(_.sslSocketFactoryOpt),
+          hostnameVerifierOpt = cacheOpt.flatMap(_.hostnameVerifierOpt),
+          authRealmOpt = cacheOpt.flatMap(_.authRealmOpt),
+          method = method,
+          maxRedirectionsOpt = cacheOpt.flatMap(_.maxRedirections)
+        )
+        .connection()
+
     val protocolSpecificAttemptOpt = {
 
       def ifFile: Option[Boolean] =
@@ -62,19 +76,7 @@ object InMemoryRepository {
 
         var conn: URLConnection = null
         try {
-          conn = ConnectionBuilder(url.toString)
-            .copy(
-              followHttpToHttpsRedirections =
-                cacheOpt.fold(false)(_.followHttpToHttpsRedirections),
-              followHttpsToHttpRedirections =
-                cacheOpt.fold(false)(_.followHttpsToHttpRedirections),
-              sslSocketFactoryOpt = cacheOpt.flatMap(_.sslSocketFactoryOpt),
-              hostnameVerifierOpt = cacheOpt.flatMap(_.hostnameVerifierOpt),
-              authRealmOpt = cacheOpt.flatMap(_.authRealmOpt),
-              method = "HEAD",
-              maxRedirectionsOpt = cacheOpt.flatMap(_.maxRedirections)
-            )
-            .connection()
+          conn = httpConnection("HEAD")
           // Even though the finally clause handles this too, this has to be run here, so that we return Some(true)
           // iff this doesn't throw.
           conn.getInputStream.close()
@@ -98,8 +100,10 @@ object InMemoryRepository {
     def genericAttempt: Boolean = {
       var conn: URLConnection = null
       try {
-        conn = url.openConnection()
-        // NOT setting request type to HEAD here.
+        conn = url.getProtocol match {
+          case "http" | "https" => httpConnection("GET") // NOT HEAD here
+          case _                => url.openConnection()
+        }
         conn.getInputStream.close()
         true
       }

@@ -29,6 +29,12 @@ object PlatformRepositoryParserTests extends TestSuite {
       assert(res == expectedRes)
     }
 
+    test("file URL with an unencoded path") {
+      val res         = RepositoryParser.repository("file:/tmp/my repo")
+      val expectedRes = Right(MavenRepository("file:/tmp/my repo"))
+      assert(res == expectedRes)
+    }
+
     test("AWS codeartifact with password") {
       val res = RepositoryParser.repository(
         "https://aws:pass@domain.d.codeartifact.us-east-1.amazonaws.com/maven/dir"
