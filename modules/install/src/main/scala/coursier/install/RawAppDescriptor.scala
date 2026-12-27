@@ -123,7 +123,7 @@ import scala.language.implicitConversions
 
     val nameV: ValidatedNel[String, Option[String]] =
       name.traverse { name0 =>
-        InstallDir.appNameError(name0)
+        AppName.error(name0)
           .map(reason => s"""name "$name0" is invalid: $reason""")
           .toInvalidNel(name0)
       }

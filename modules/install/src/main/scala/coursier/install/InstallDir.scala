@@ -567,12 +567,7 @@ object InstallDir {
     * hidden files, that [[InstallDir.list]] doesn't report.
     */
   def appNameError(name: String): Option[String] =
-    if (name.isEmpty) Some("empty name")
-    else if (name.startsWith(".")) Some("names cannot start with '.'")
-    else if (name.exists(c => c == '/' || c == '\\')) Some("names cannot contain path separators")
-    else if (name.contains(':')) Some("names cannot contain ':'")
-    else if (name.exists(_.isControl)) Some("names cannot contain control characters")
-    else None
+    AppName.error(name)
 
   /** Infers the version an application was installed at, from the URLs its artifacts were
     * downloaded from.
