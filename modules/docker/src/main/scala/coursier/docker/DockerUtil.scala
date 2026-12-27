@@ -3,13 +3,13 @@ package coursier.docker
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonValueCodec, readFromArray}
 import com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker
 import coursier.cache.CacheDefaults
+import coursier.cache.digest.messageDigest
 import coursier.cache.internal.{FileUtil, Retry}
+import coursier.cache.net.URL
 
 import java.io.{File, IOException}
 import java.math.BigInteger
-import java.net.URL
 import java.nio.file.Files
-import java.security.MessageDigest
 import java.util.Locale
 
 import scala.util.Using
@@ -33,7 +33,7 @@ object DockerUtil {
     val url = s"$authRegistry?service=registry.docker.io&scope=repository:$repoName:pull"
     val b = tokenRetry.retry {
       val conn = new URL(url).openConnection()
-      FileUtil.readFully(conn.getInputStream())
+      FileUtil.readFully(conn.getInputStream)
     } {
       case _: IOException =>
     }
@@ -65,7 +65,7 @@ object DockerUtil {
       case _ =>
         throw new IllegalArgumentException(s"Malformed digest '$digest'")
     }
-    val md = MessageDigest.getInstance(algorithm)
+    val md = messageDigest(algorithm)
     Using.resource(Files.newInputStream(file.toPath)) { is =>
       val buf  = Array.ofDim[Byte](64 * 1024)
       var read = 0

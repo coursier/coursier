@@ -7,13 +7,13 @@ import coursier.cache.{
   DigestBasedArchiveCache,
   DigestBasedCache
 }
+import coursier.cache.digest.messageDigest
 import coursier.docker.DockerFile.WithLines
 import coursier.util.Task
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 
 import java.io.{BufferedInputStream, InputStream, OutputStream}
 import java.math.BigInteger
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.GZIPOutputStream
 
@@ -25,7 +25,7 @@ import coursier.docker.vm.Vm
 object DockerBuild {
 
   def sha256(is: InputStream): String = {
-    val md   = MessageDigest.getInstance("SHA-256")
+    val md   = messageDigest("SHA-256")
     val buf  = Array.ofDim[Byte](16 * 1024)
     var read = 0
     while ({

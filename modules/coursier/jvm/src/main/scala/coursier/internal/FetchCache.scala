@@ -4,9 +4,9 @@ import java.io.File
 import java.math.BigInteger
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths, StandardCopyOption}
-import java.security.MessageDigest
 
 import coursier.cache.CacheLocks
+import coursier.cache.digest.messageDigest
 import coursier.cache.internal.FileUtil
 import coursier.core.{Classifier, Dependency, Repository, Type}
 import coursier.params.ResolutionParams
@@ -88,7 +88,7 @@ object FetchCache {
     lazy val repr: String =
       productIterator.mkString("(", ", ", ")")
     lazy val sha1: String = {
-      val md = MessageDigest.getInstance("SHA-1")
+      val md = messageDigest("SHA-1")
       val b  = md.digest(repr.getBytes(StandardCharsets.UTF_8))
       val s  = new BigInteger(1, b).toString(16)
       ("0" * (40 - s.length)) + s

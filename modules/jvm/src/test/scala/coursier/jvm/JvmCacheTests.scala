@@ -292,7 +292,7 @@ object JvmCacheTests extends TestSuite {
         if (Properties.isWin) "the-jdk-1.1-windows.tar.gz" else "the-jdk-1.1.tar.gz"
       val archiveSha256 = {
         val archive = os.Path(mockDataLocation) / "https" / "foo.com" / "download" / archiveName
-        val md      = java.security.MessageDigest.getInstance("SHA-256")
+        val md      = coursier.cache.digest.messageDigest("SHA-256")
         md.digest(os.read.bytes(archive)).map(b => f"$b%02x").mkString
       }
 

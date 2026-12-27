@@ -18,7 +18,6 @@ import java.nio.file.{
   StandardCopyOption
 }
 import java.nio.file.attribute.BasicFileAttributes
-import java.security.MessageDigest
 
 import scala.jdk.CollectionConverters._
 import scala.util.{Failure, Success, Try, Using}
@@ -76,7 +75,7 @@ import scala.util.control.NonFatal
     val finalDir = shortPathDirectory match {
       case Some(shortPathBase) =>
         val sha1 = {
-          val bytes    = MessageDigest.getInstance("SHA-1").digest(dir.toString.getBytes)
+          val bytes    = digest.messageDigest("SHA-1").digest(dir.toString.getBytes)
           val baseSha1 = new BigInteger(1, bytes).toString(16)
           "0" * (40 - baseSha1.length) + baseSha1
         }

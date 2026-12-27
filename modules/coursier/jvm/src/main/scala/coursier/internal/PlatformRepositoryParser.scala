@@ -5,6 +5,7 @@ import java.net.MalformedURLException
 
 import coursier.LocalRepositories
 import coursier.cache.CacheUrl
+import coursier.cache.net.URL
 import coursier.core.{Authentication, Repository}
 import coursier.ivy.IvyRepository
 import coursier.maven.MavenRepositoryLike
@@ -49,7 +50,7 @@ abstract class PlatformRepositoryParser {
               if (f.exists() && !f.isDirectory)
                 Left(s"$urlErrorMsg, and $url0 not a directory")
               else
-                Right(f.toURI.toURL)
+                Right(new URL(f.toURI.toString))
             }
             else
               Left(urlErrorMsg)
@@ -68,7 +69,7 @@ abstract class PlatformRepositoryParser {
 
             val auth = authBase.copy(httpsOnly = url.getProtocol != "http")
 
-            val baseUrl = new java.net.URL(
+            val baseUrl = new URL(
               url.getProtocol,
               url.getHost,
               url.getPort,

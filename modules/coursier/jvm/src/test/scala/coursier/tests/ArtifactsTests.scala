@@ -224,7 +224,7 @@ object ArtifactsTests extends TestSuite {
           "https://repo1.maven.org/maven2/com/chuusai/shapeless_2.11/2.3.242/shapeless_2.11-2.3.242.jar"
         val inMemoryRepo = InMemoryRepository.privateApply(Map(
           (mod"com.chuusai:shapeless_2.11", Version("2.3.3")) ->
-            (new java.net.URL(wrongShapelessJarUrl), false)
+            (new coursier.cache.net.URL(wrongShapelessJarUrl), false)
         ))
 
         val res = await {

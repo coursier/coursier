@@ -1,9 +1,10 @@
 package coursier.cli.resolve
 
-import java.net.{URL, URLDecoder}
+import java.net.URLDecoder
 
 import cats.data.{Validated, ValidatedNel}
 import cats.implicits._
+import coursier.cache.net.URL
 import coursier.core.{
   Configuration,
   Dependency,

@@ -5,7 +5,6 @@ import dataclass.data
 import java.io.{File, InputStream}
 import java.math.BigInteger
 import java.nio.file.Files
-import java.security.MessageDigest
 
 import cats.implicits._
 import coursier.cache.internal.FileUtil
@@ -70,7 +69,7 @@ object ArtifactsLock {
       }
 
   private def sha1(f: File): String = {
-    val md = MessageDigest.getInstance("SHA-1")
+    val md = coursier.cache.digest.messageDigest("SHA-1")
 
     var is: InputStream = null
     try {
