@@ -1,9 +1,8 @@
 package coursier.cache.loggers
 
 import java.io.Writer
-import java.sql.Timestamp
 
-import coursier.cache.internal.ConsoleDim
+import coursier.cache.internal.{ConsoleDim, TimestampFormat}
 
 import scala.concurrent.duration.{Duration, DurationInt}
 
@@ -127,10 +126,8 @@ object SingleLineRefreshDisplay {
     }
   }
 
-  private val format =
-    new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss")
   private def formatTimestamp(ts: Long): String =
-    format.format(new Timestamp(ts))
+    TimestampFormat.format(ts)
 
   private def display(info: RefreshInfo, isDone: Boolean): String =
     info match {

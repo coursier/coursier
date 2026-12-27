@@ -6,7 +6,7 @@ import java.util.concurrent.{ConcurrentHashMap, ConcurrentLinkedQueue, Scheduled
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import coursier.cache.CacheLogger
-import coursier.cache.internal.ThreadUtil
+import coursier.cache.internal.{PlatformWriter, ThreadUtil}
 import coursier.cache.loggers.RefreshInfo.{CheckUpdateInfo, DownloadInfo}
 import coursier.util.Artifact
 
@@ -289,7 +289,7 @@ class RefreshLogger(
                 ThreadUtil.fixedScheduledThreadPool(1, name = "coursier-progress-bars")
               (scheduler0, Some(scheduler0))
           }
-          val updateRunnable = new UpdateDisplayRunnable(out, display)
+          val updateRunnable = new UpdateDisplayRunnable(PlatformWriter.threadSafe(out), display)
 
           for (n <- sizeHint)
             display.sizeHint(n)
