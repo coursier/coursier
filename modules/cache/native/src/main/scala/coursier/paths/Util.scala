@@ -52,12 +52,19 @@ object Util {
 
   def useAnsiOutput(): Boolean = useAnsiOutput0
 
-  /** Always false - the JNI bits this guards are Windows-only, and coursier's Windows JNI helpers
-    * are a JVM library.
+  /** Whether to call the Windows API directly, rather than going through PowerShell
+    *
+    * No JNI involved here, but this can be disabled the same way as on the JVM, with
+    * `COURSIER_JNI=false` or `-Dcoursier.jni=false`.
     */
-  def useJni(): Boolean = false
+  def useJni(): Boolean =
+    scala.scalanative.meta.LinktimeInfo.isWindows && {
+      val value = Option(System.getenv("COURSIER_JNI")).filter(_.nonEmpty)
+        .getOrElse(System.getProperty("coursier.jni", ""))
+      !value.equalsIgnoreCase("false")
+    }
 
-  def useJni(beforeJni: Runnable): Boolean = false
+  def useJni(beforeJni: Runnable): Boolean = useJni()
 
   private object Terminal {
     import scala.scalanative.meta.LinktimeInfo
