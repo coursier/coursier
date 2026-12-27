@@ -1731,6 +1731,8 @@ trait CliNative extends CsModule with CsScalaNativeModule {
     Deps.catsCore
   )
   def mainClass = Some("coursier.cli.Coursier")
+  // for the bootstrap JARs of the launcher module
+  def nativeEmbedResources = true
   object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
     def mvnDeps = Task {
       super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
@@ -1942,13 +1944,20 @@ trait CliTests extends CsModule { self =>
   /** Runs the suites of the commands that the Scala Native launcher has */
   object `scala-native-tests` extends NativeTests {
     def cliLauncher = cli.native.nativeLink
+    def forkArgs = Task {
+      super.forkArgs() ++ Seq("-Dcoursier-test-is-scala-native=true")
+    }
     private def enabled =
       Set(
         "PackAboutTests.scala",
+        "PackBootstrapTests.scala",
         "PackConfigTests.scala",
         "PackFetchTests.scala",
+        "PackInstallTests.scala",
+        "PackLaunchTests.scala",
         "PackLauncherOptions.scala",
-        "PackResolveTests.scala"
+        "PackResolveTests.scala",
+        "PackSetupTests.scala"
       )
     def allSourceFiles = Task {
       super.allSourceFiles().filter(f => enabled(f.path.last))

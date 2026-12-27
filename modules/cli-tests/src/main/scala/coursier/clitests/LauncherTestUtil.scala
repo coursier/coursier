@@ -36,6 +36,9 @@ object LauncherTestUtil {
     java.lang.Boolean.parseBoolean(value)
   }
 
+  lazy val isScalaNative =
+    java.lang.Boolean.getBoolean("coursier-test-is-scala-native")
+
   lazy val isNativeStatic = {
     val value = sys.props.getOrElse(
       "coursier-test-is-native-static",
