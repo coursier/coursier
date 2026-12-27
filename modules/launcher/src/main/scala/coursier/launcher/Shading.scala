@@ -14,6 +14,9 @@ import com.eed3si9n.jarjar.util.CoursierJarProcessor
   */
 object Shading {
 
+  /** Whether class relocation is supported on the current platform, not the case on Scala Native */
+  private[coursier] def isSupported: Boolean = true
+
   private def jarjarRule(pattern: String, result: String): JarjarRule = {
     val rule = new JarjarRule
     rule.setPattern(pattern)

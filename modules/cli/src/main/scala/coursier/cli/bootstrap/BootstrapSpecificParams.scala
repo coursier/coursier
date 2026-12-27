@@ -7,7 +7,7 @@ import cats.data.{Validated, ValidatedNel}
 import cats.implicits._
 import coursier.cache.{ArchiveCache, Cache}
 import coursier.jvm.{JvmCache, JvmChannel, JvmIndex}
-import coursier.launcher.{MergeRule, ShadingRule}
+import coursier.launcher.{MergeRule, Shading, ShadingRule}
 import coursier.launcher.internal.Windows
 import coursier.util.Task
 
@@ -170,6 +170,8 @@ object BootstrapSpecificParams {
     val validateRelocate =
       if (options.relocate.nonEmpty && !assembly)
         Validated.invalidNel("--relocate can only be used along with --assembly (or -a)")
+      else if (options.relocate.nonEmpty && !Shading.isSupported)
+        Validated.invalidNel("--relocate is not supported by this launcher")
       else
         Validated.validNel(())
 

@@ -1,12 +1,9 @@
 package coursier.cli.launch
 
 import java.io.{File, PrintStream}
-import java.lang.reflect.Modifier
-import java.net.{URL, URLClassLoader}
 import java.nio.file.{Files, Path}
 import java.util.concurrent.ExecutorService
 
-import ai.kien.python.Python
 import caseapp.core.RemainingArgs
 import cats.data.Validated
 import coursier.cache.{ArchiveCache, Cache}
@@ -31,7 +28,6 @@ import coursier.parse.{DependencyParser, JavaOrScalaDependency, JavaOrScalaModul
 import coursier.paths.Jep
 import coursier.util.{Artifact, Sync, Task}
 
-import scala.annotation.tailrec
 import scala.collection.mutable.ListBuffer
 import scala.concurrent.ExecutionContext
 import scala.jdk.CollectionConverters._
@@ -39,18 +35,6 @@ import scala.util.control.NonFatal
 import scala.util.{Failure, Properties, Success}
 
 object Launch extends CoursierCommand[LaunchOptions] {
-
-  def baseLoader: ClassLoader = {
-
-    @tailrec
-    def rootLoader(cl: ClassLoader): ClassLoader =
-      Option(cl.getParent) match {
-        case Some(par) => rootLoader(par)
-        case None      => cl
-      }
-
-    rootLoader(ClassLoader.getSystemClassLoader)
-  }
 
   def launchFork(
     hierarchy: Seq[(Option[String], Array[(Option[Artifact], File)])],
@@ -162,71 +146,6 @@ object Launch extends CoursierCommand[LaunchOptions] {
     }
   }
 
-  def launch(
-    hierarchy: Seq[(Option[String], Array[File])],
-    mainClass: String,
-    args: Seq[String],
-    properties: Seq[(String, String)]
-  ): Either[LaunchException, () => Unit] = {
-
-    val loader0 = loader(
-      hierarchy.map {
-        case (nameOpt, files) =>
-          (nameOpt, files.map(_.toURI.toURL))
-      }
-    )
-
-    for {
-      cls <- {
-        try Right(loader0.loadClass(mainClass))
-        catch {
-          case e: ClassNotFoundException =>
-            Left(new LaunchException.MainClassNotFound(mainClass, e))
-        }
-      }
-      method <- {
-        try {
-          val m = cls.getMethod("main", classOf[Array[String]])
-          m.setAccessible(true)
-          Right(m)
-        }
-        catch {
-          case e: NoSuchMethodException =>
-            Left(new LaunchException.MainMethodNotFound(cls, e))
-        }
-      }
-      _ <- {
-        val isStatic = Modifier.isStatic(method.getModifiers)
-        if (isStatic)
-          Right(())
-        else
-          Left(new LaunchException.NonStaticMainMethod(cls, method))
-      }
-    } yield {
-      () =>
-        val currentThread      = Thread.currentThread()
-        val previousLoader     = currentThread.getContextClassLoader
-        val previousProperties = properties.map(_._1).map(k => k -> Option(System.getProperty(k)))
-        try {
-          currentThread.setContextClassLoader(loader0)
-          for ((k, v) <- properties)
-            sys.props(k) = v
-          method.invoke(null, args.toArray)
-        }
-        catch {
-          case e: java.lang.reflect.InvocationTargetException =>
-            throw Option(e.getCause).getOrElse(e)
-        }
-        finally {
-          currentThread.setContextClassLoader(previousLoader)
-          previousProperties.foreach {
-            case (k, None)    => System.clearProperty(k)
-            case (k, Some(v)) => System.setProperty(k, v)
-          }
-        }
-    }
-  }
-
   def loaderHierarchy(
     res: Resolution,
     files: Seq[(Artifact, File)],
@@ -271,14 +190,6 @@ object Launch extends CoursierCommand[LaunchOptions] {
           .map((None, _))
     parents :+ (None, cp)
   }
-
-  def loader(hierarchy: Seq[(Option[String], Array[URL])]): ClassLoader =
-    hierarchy.foldLeft(baseLoader) {
-      case (parent, (None, urls)) =>
-        new URLClassLoader(urls, parent)
-      case (parent, (Some(name), urls)) =>
-        new SharedClassLoader(urls, parent, Array(name))
-    }
 
   def mainClass(
     params: SharedLaunchParams,
@@ -366,7 +277,7 @@ object Launch extends CoursierCommand[LaunchOptions] {
 
     val pythonProps =
       if (params.shared.python)
-        Python().scalapyProperties match {
+        PlatformLaunch.pythonProperties() match {
           case Success(props) => props
           case Failure(e) =>
             if (params.shared.resolve.output.verbosity >= 2)
@@ -475,7 +386,7 @@ object Launch extends CoursierCommand[LaunchOptions] {
       )
         .map(f => () => Some(f()))
     else
-      launch(
+      PlatformLaunch.launch(
         hierarchy0.map { case (name, f) => (name, f.map(_._2)) },
         mainClass0,
         userArgs,

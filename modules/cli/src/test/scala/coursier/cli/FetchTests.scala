@@ -16,7 +16,7 @@ import java.nio.file.{Files, Paths}
 import cats.data.Validated
 import coursier.cache.{CacheUrl, FileCache}
 import coursier.cli.fetch.{Fetch, FetchOptions, FetchParams}
-import coursier.cli.launch.Launch
+import coursier.cli.launch.PlatformLaunch
 import coursier.cli.resolve.{ResolveException, SharedResolveOptions}
 import coursier.cli.TestUtil.{mayThrow, withFile, withTempDir}
 import coursier.install.MainClass
@@ -193,7 +193,8 @@ object FetchTests extends TestSuite {
       val (_, _, _, files) =
         Fetch.task(params, pool, Seq("ch.epfl.scala:scalafix-cli_2.12.4:0.5.10"))
           .unsafeRun(wrapExceptions = true)(using ec)
-      val loader = new URLClassLoader(files.map(_._2.toURI.toURL).toArray, Launch.baseLoader)
+      val loader =
+        new URLClassLoader(files.map(_._2.toURI.toURL).toArray, PlatformLaunch.baseLoader)
       assert(MainClass.mainClasses(files.map(_._2)) == Map(
         ("", "")                 -> "com.martiansoftware.nailgun.NGServer",
         ("ch.epfl.scala", "cli") -> "scalafix.cli.Cli"
@@ -205,7 +206,8 @@ object FetchTests extends TestSuite {
       val params  = paramsOrThrow(options)
       val (_, _, _, files) = Fetch.task(params, pool, Seq("com.lihaoyi:ammonite_2.12.4:1.1.0"))
         .unsafeRun(wrapExceptions = true)(using ec)
-      val loader = new URLClassLoader(files.map(_._2.toURI.toURL).toArray, Launch.baseLoader)
+      val loader =
+        new URLClassLoader(files.map(_._2.toURI.toURL).toArray, PlatformLaunch.baseLoader)
       assert(MainClass.mainClasses(files.map(_._2)) == Map(
         ("", "Javassist")                -> "javassist.CtClass",
         ("", "Java Native Access (JNA)") -> "com.sun.jna.Native",
@@ -218,7 +220,8 @@ object FetchTests extends TestSuite {
       val params  = paramsOrThrow(options)
       val (_, _, _, files) = Fetch.task(params, pool, Seq("lt.dvim.sssio:sssio_2.12:0.0.1"))
         .unsafeRun(wrapExceptions = true)(using ec)
-      val loader = new URLClassLoader(files.map(_._2.toURI.toURL).toArray, Launch.baseLoader)
+      val loader =
+        new URLClassLoader(files.map(_._2.toURI.toURL).toArray, PlatformLaunch.baseLoader)
       assert(MainClass.mainClasses(files.map(_._2)) == Map(
         ("", "")                   -> "com.kenai.jffi.Main",
         ("lt.dvim.sssio", "sssio") -> "lt.dvim.sssio.Sssio"

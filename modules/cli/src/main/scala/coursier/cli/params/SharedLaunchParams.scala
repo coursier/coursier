@@ -6,6 +6,7 @@ import cats.data.{Validated, ValidatedNel}
 import cats.implicits._
 import coursier.cli.fetch.FetchParams
 import coursier.cli.install.SharedChannelParams
+import coursier.cli.launch.PlatformLaunch
 import coursier.cli.options.SharedLaunchOptions
 import coursier.cli.resolve.SharedResolveParams
 import coursier.cputil.ClassPathUtil
@@ -50,14 +51,8 @@ object SharedLaunchParams {
       .map(_.toInt)
       .exists(_ >= 9)
 
-  // Can't dynamically load random stuff from the native launcher
-  private def isNativeImage: Boolean =
-    sys.props
-      .get("org.graalvm.nativeimage.imagecode")
-      .contains("runtime")
-
   def defaultFork: Boolean =
-    isNativeImage || isAtLeastJava9
+    PlatformLaunch.mustFork || isAtLeastJava9
 
   def apply(options: SharedLaunchOptions): ValidatedNel[String, SharedLaunchParams] = {
 

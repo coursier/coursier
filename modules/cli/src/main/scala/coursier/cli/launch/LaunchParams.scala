@@ -109,8 +109,19 @@ object LaunchParams {
       else
         Validated.validNel(())
 
-    (sharedV, sharedJavaV, channelV, rulesV, asyncProfilerOptionsV, asyncProfilerForkCheck).mapN {
-      (shared, sharedJava, channel, rules, asyncProfilerOptions, _) =>
+    val platformCheck =
+      PlatformLaunch.checkOptions(options.fork, options.sharedOptions.python.getOrElse(false))
+
+    (
+      sharedV,
+      sharedJavaV,
+      channelV,
+      rulesV,
+      asyncProfilerOptionsV,
+      asyncProfilerForkCheck,
+      platformCheck
+    ).mapN {
+      (shared, sharedJava, channel, rules, asyncProfilerOptions, _, _) =>
         val fork: Boolean =
           options.fork.getOrElse(
             options.jep ||
