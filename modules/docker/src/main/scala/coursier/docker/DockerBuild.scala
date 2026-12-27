@@ -9,12 +9,11 @@ import coursier.cache.{
 }
 import coursier.cache.digest.messageDigest
 import coursier.docker.DockerFile.WithLines
+import coursier.docker.internal.PlatformDocker
 import coursier.util.Task
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 
 import java.io.{BufferedInputStream, InputStream, OutputStream}
 import java.math.BigInteger
-import java.util.UUID
 import java.util.zip.GZIPOutputStream
 
 import scala.collection.immutable.SortedSet
@@ -170,8 +169,7 @@ object DockerBuild {
     var layers = List.empty[(DockerImageLayer, os.Path)]
     var shell  = Seq("/bin/sh", "-c")
 
-    val uuid          = UUID.randomUUID()
-    val containerName = s"${DockerRun.defaultContainerName}-build-$uuid"
+    val containerName = s"${DockerRun.defaultContainerName}-build-${PlatformDocker.uniqueId()}"
 
     val priviledgedArchiveCache       = ArchiveCache.priviledged()
     val priviledgedDigestArchiveCache = DigestBasedArchiveCache(priviledgedArchiveCache)
@@ -296,7 +294,7 @@ object DockerBuild {
 
               val archiveIsEmpty =
                 Using.resource(os.read.inputStream(upperDirArchive)) { is =>
-                  new TarArchiveInputStream(is).getNextEntry() == null
+                  PlatformDocker.isEmptyTar(is)
                 }
               val layerOpt =
                 if (archiveIsEmpty) None

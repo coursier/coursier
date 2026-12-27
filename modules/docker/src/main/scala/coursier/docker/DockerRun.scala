@@ -3,17 +3,15 @@ package coursier.docker
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonValueCodec, writeToArray}
 import com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker
 import coursier.cache.{ArchiveCache, Cache, DigestBasedCache}
+import coursier.docker.internal.PlatformDocker
 import coursier.exec.Execve
 import coursier.util.{Artifact, Task}
-import io.github.alexarchambault.isterminal.IsTerminal
 
-import java.lang.management.ManagementFactory
 import java.nio.file.FileSystems
 import java.nio.file.attribute.PosixFilePermission
 
 import scala.util.Properties
 import coursier.docker.vm.Vm
-import java.util.UUID
 
 object DockerRun {
 
@@ -157,7 +155,7 @@ object DockerRun {
   }
 
   def defaultContainerName = {
-    val pid = ManagementFactory.getRuntimeMXBean.getName.takeWhile(_ != '@').toInt
+    val pid = ProcessHandle.current().pid()
     s"cs-container-$pid"
   }
 
@@ -178,7 +176,7 @@ object DockerRun {
     containerName: String = defaultContainerName,
     vmOpt: Option[Vm] = None,
     rootFsDirName: String = "rootfs",
-    interactive: Boolean = IsTerminal.isTerminal(),
+    interactive: Boolean = PlatformDocker.isTerminal(),
     useSudo: Boolean = true,
     withUpperDir: Option[os.Path => Unit] = None,
     withUpperDirArchive: Option[os.Path => Unit] = None,
@@ -204,7 +202,7 @@ object DockerRun {
         val supportsPerms = FileSystems.getDefault.supportedFileAttributeViews().contains("posix")
         val perms: os.PermSet = if (supportsPerms) "rwx------" else null
         os.temp.dir(prefix = "cs-docker-pull", perms = perms)
-        vm.params.hostWorkDir / UUID.randomUUID().toString
+        PlatformDocker.vmHostWorkDir(vm) / PlatformDocker.uniqueId()
       case None =>
         val path = os.root / "var/lib/coursier/overlays" / defaultContainerName
         if (os.exists(path))
@@ -218,21 +216,18 @@ object DockerRun {
       case Some(vm) =>
         try {
           os.write(configPath, writeToArray(runcConfig0), createFolders = true)
-          vm.withSession { session =>
-            DockerVm.runContainer(
-              workDir,
-              cache,
-              digestCache,
-              layerFiles(),
-              rootFsDirName,
-              runtime,
-              configPath,
-              vm,
-              session,
-              if (stdout == null) os.Inherit else stdout,
-              withUpperDirArchive
-            )
-          }
+          PlatformDocker.runContainer(
+            vm,
+            workDir,
+            cache,
+            digestCache,
+            layerFiles(),
+            rootFsDirName,
+            runtime,
+            configPath,
+            if (stdout == null) os.Inherit else stdout,
+            withUpperDirArchive
+          )
         }
         finally
           os.remove.all(workDir)
