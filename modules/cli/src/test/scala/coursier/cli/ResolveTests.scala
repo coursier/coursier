@@ -18,7 +18,7 @@ import coursier.install.Channels
 import coursier.util.Sync
 import utest._
 
-import java.nio.file.Paths
+import java.nio.file.Files
 
 import scala.concurrent.ExecutionContext
 
@@ -646,9 +646,33 @@ object ResolveTests extends TestSuite {
     }
 
     test("app descriptors version overrides") {
-      val jsonUrl = Thread.currentThread().getContextClassLoader.getResource("test-apps/scala.json")
-      assert(jsonUrl != null)
-      val channelDir = Paths.get(jsonUrl.toURI).getParent.normalize
+      // not a resource, as Scala Native doesn't support ClassLoader#getResource
+      val scalaApp =
+        """{
+          |  "mainClass": "dotty.tools.MainGenericRunner",
+          |  "repositories": [
+          |    "central"
+          |  ],
+          |  "dependencies": [
+          |    "org.scala-lang:scala3-compiler_3:latest.stable"
+          |  ],
+          |  "properties": {
+          |    "scala.usejavacp": "true"
+          |  },
+          |  "versionOverrides": [
+          |    {
+          |      "versionRange": "(,2.max]",
+          |      "mainClass": "scala.tools.nsc.MainGenericRunner",
+          |      "dependencies": [
+          |        "org.scala-lang:scala-compiler:latest.stable"
+          |      ]
+          |    }
+          |  ]
+          |}
+          |""".stripMargin
+      val channelDir   = Files.createTempDirectory("coursier-resolve-tests")
+      val scalaAppFile = channelDir.resolve("scala.json")
+      Files.write(scalaAppFile, scalaApp.getBytes(StandardCharsets.UTF_8))
       val options = ResolveOptions(
         channelOptions = SharedChannelOptions(
           defaultChannels = false,
@@ -691,12 +715,18 @@ object ResolveTests extends TestSuite {
           |org.scala-sbt:util-interface:1.3.0:default
           |""".stripMargin
 
-      val scala2135Output = output(options, "scala:2.13.5")
-      assert(scala2135Output.noCrLf == expectedScala2135Output.noCrLf)
-      val scala2138Output = output(options, "scala:2.13.8")
-      assert(scala2138Output.noCrLf == expectedScala2138Output.noCrLf)
-      val scala3Output = output(options, "scala:3.1.1")
-      assert(scala3Output.noCrLf == expectedScala3Output.noCrLf)
+      try {
+        val scala2135Output = output(options, "scala:2.13.5")
+        assert(scala2135Output.noCrLf == expectedScala2135Output.noCrLf)
+        val scala2138Output = output(options, "scala:2.13.8")
+        assert(scala2138Output.noCrLf == expectedScala2138Output.noCrLf)
+        val scala3Output = output(options, "scala:3.1.1")
+        assert(scala3Output.noCrLf == expectedScala3Output.noCrLf)
+      }
+      finally {
+        Files.deleteIfExists(scalaAppFile)
+        Files.deleteIfExists(channelDir)
+      }
     }
   }
 }

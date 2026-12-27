@@ -1,7 +1,6 @@
 package coursier.tests
 
-import java.io.File
-import java.nio.file.{Path, Paths}
+import java.nio.file.Path
 
 import coursier.Resolve
 import coursier.params.MirrorConfFile
@@ -16,13 +15,28 @@ object MirrorTests extends TestSuite {
 
   import TestHelpers.{ec, cache, validateDependencies}
 
+  // not resources, as Scala Native doesn't support Class#getResource
+  private val mirrorProperties =
+    """jcenter.from=https://repo1.maven.org/maven2
+      |jcenter.to=https://jcenter.bintray.com
+      |""".stripMargin
+
+  private val mirrorConfig =
+    """{
+      |  "repositories": {
+      |    "mirrors": [
+      |      "https://jcenter.bintray.com = https://repo1.maven.org/maven2"
+      |    ]
+      |  }
+      |}
+      |""".stripMargin
+
+  private def tmpFile(name: String, content: String): Path =
+    os.temp(content, prefix = "coursier-mirror-tests-", suffix = s"-$name").toNIO
+
   val tests = Tests {
     test("read") {
-      val path = Option(getClass.getResource("/empty-mirror.properties"))
-        .map(u => new File(u.toURI).getAbsolutePath)
-        .getOrElse {
-          throw new Exception("empty-mirror.properties resource not found")
-        }
+      val path            = tmpFile("empty-mirror.properties", "").toString
       val f               = MirrorConfFile(path)
       val mirrors         = f.mirrors()
       val expectedMirrors = Seq()
@@ -50,12 +64,8 @@ object MirrorTests extends TestSuite {
       }
 
       test("property file") {
-        val mirrorFilePath = Option(getClass.getResource("/test-mirror.properties"))
-          .map(u => new File(u.toURI).getAbsolutePath)
-          .getOrElse {
-            throw new Exception("test-mirror.properties resource not found")
-          }
-        run(MirrorConfFile(mirrorFilePath))
+        val file = tmpFile("test-mirror.properties", mirrorProperties)
+        run(MirrorConfFile(file.toString))
       }
 
       // checks the deprecated configuration file API
@@ -77,12 +87,7 @@ object MirrorTests extends TestSuite {
       }
 
       test("conf file") {
-        val confFilePath = Option(getClass.getResource("/test-mirror.json"))
-          .map(u => Paths.get(u.toURI))
-          .getOrElse {
-            throw new Exception("test-mirror.json resource not found")
-          }
-        runConfFile(confFilePath)
+        runConfFile(tmpFile("test-mirror.json", mirrorConfig))
       }
     }
   }
