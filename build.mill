@@ -431,7 +431,10 @@ object `execve-test` extends CoursierJavaModule with coursierbuild.Launchers.CsJ
   }
 }
 
-object jvm extends Cross[Jvm](ScalaVersions.allButScala212)
+object jvm extends Cross[Jvm](ScalaVersions.allButScala212) {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends JvmNative
+}
 object install extends Install {
   object `jvm-native` extends SharedScalaSources
   object native       extends InstallNative
@@ -1328,6 +1331,9 @@ trait Jvm extends CrossSbtModule with CsModule
     super.mimaPreviousVersions().filter(_ != "2.0.16")
   }
   def artifactName = "coursier-jvm"
+  def sources = Task {
+    super.sources() ++ jvm.`jvm-native`.sources()
+  }
   // Deprecated and unused duplicates of the coursier.exec.graalvm ones. They could only ever
   // work from within a native image, and their annotations reference GraalVM classes that
   // users don't have on their class path, which makes the Scala 3 compiler crash when it
@@ -1359,6 +1365,9 @@ trait Jvm extends CrossSbtModule with CsModule
   )
   object test extends CrossSbtTests with CsTests with CsResourcesTests with CrossJvmCiTests
       with LatestScala3Module {
+    def sources = Task {
+      super.sources() ++ jvm.`jvm-native`.testSources()
+    }
     def testDataDir             = tests.shared.testDataDir
     def testHandmadeMetadataDir = tests.handmadeMetadata
     def testMetadataDir         = tests.metadata
@@ -1373,6 +1382,39 @@ trait Jvm extends CrossSbtModule with CsModule
       super.forkArgs() ++ Seq(
         s"-Dtest.http-server.classpath=$httpServerCp"
       )
+    }
+    def forkEnv = super.forkEnv() ++ Seq(
+      "COURSIER_JVM_TESTS_MOCK_CACHE" -> mockCache().path.toString
+    )
+  }
+}
+
+trait JvmNative extends CsModule with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-jvm"
+  def sources = Task {
+    super.sources() ++ jvm.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    coursier.native,
+    `archive-cache`.native,
+    env.native
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
+  )
+  def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.jsoniterCore(scalaVersion())
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ jvm.`jvm-native`.testSources()
+    }
+    def mockCache = Task.Source {
+      BuildCtx.workspaceRoot / "modules/jvm/src/test/resources/mock-cache"
     }
     def forkEnv = super.forkEnv() ++ Seq(
       "COURSIER_JVM_TESTS_MOCK_CACHE" -> mockCache().path.toString
