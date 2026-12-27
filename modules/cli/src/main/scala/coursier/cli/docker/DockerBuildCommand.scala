@@ -3,10 +3,7 @@ package coursier.cli.docker
 import caseapp.core.RemainingArgs
 import coursier.cli.CoursierCommand
 import coursier.docker.DockerBuild
-import coursier.docker.vm.Vm
 import coursier.util.Sync
-
-import scala.util.Properties
 
 object DockerBuildCommand extends CoursierCommand[DockerBuildOptions] {
   override def hidden = !experimentalFeatures
@@ -61,17 +58,11 @@ object DockerBuildCommand extends CoursierCommand[DockerBuildOptions] {
       sys.exit(1)
     }
 
+    val vmOpt = PlatformDockerCommand.vmOpt(params.sharedVmSelectParams)
+
     val pool   = Sync.fixedThreadPool(params.sharedPullParams.cache.parallel)
     val logger = params.sharedPullParams.output.logger()
     val cache  = params.sharedPullParams.cache.cache(pool, logger)
-
-    val vmOpt =
-      if (Properties.isLinux) None
-      else {
-        val vmsDir = Vm.defaultVmDir()
-        val vm     = Vm.readFrom(vmsDir, params.sharedVmSelectParams.id)
-        Some(vm)
-      }
 
     val (config, layers) = DockerBuild.build(
       contextDir,

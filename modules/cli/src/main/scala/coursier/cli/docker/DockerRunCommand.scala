@@ -5,8 +5,6 @@ import coursier.cache.{ArchiveCache, DigestBasedCache}
 import coursier.cli.CoursierCommand
 import coursier.docker.{DockerPull, DockerRun, DockerUnpack, DockerUtil}
 import coursier.util.Sync
-import scala.util.Properties
-import coursier.docker.vm.Vm
 
 object DockerRunCommand extends CoursierCommand[DockerRunOptions] {
   override def hidden = !experimentalFeatures
@@ -24,6 +22,8 @@ object DockerRunCommand extends CoursierCommand[DockerRunOptions] {
         sys.exit(1)
       case Right(params0) => params0
     }
+    val vmOpt = PlatformDockerCommand.vmOpt(params.sharedVmSelectParams)
+
     val pool   = Sync.fixedThreadPool(params.sharedPullParams.cache.parallel)
     val logger = params.sharedPullParams.output.logger()
     val cache  = params.sharedPullParams.cache.cache(pool, logger)
@@ -39,14 +39,6 @@ object DockerRunCommand extends CoursierCommand[DockerRunOptions] {
       arch = params.sharedPullParams.cpu,
       archVariant = params.sharedPullParams.cpuVariant
     )
-
-    val vmOpt =
-      if (Properties.isLinux) None
-      else {
-        val vmsDir = Vm.defaultVmDir()
-        val vm     = Vm.readFrom(vmsDir, params.sharedVmSelectParams.id)
-        Some(vm)
-      }
 
     val res = DockerRun.run(
       cache,

@@ -3,7 +3,6 @@ package coursier.cli.docker
 import cats.data.ValidatedNel
 import cats.syntax.all._
 import coursier.exec.Execve
-import io.github.alexarchambault.isterminal.IsTerminal
 
 final case class DockerRunParams(
   sharedPullParams: SharedDockerPullParams,
@@ -22,7 +21,7 @@ object DockerRunParams {
         DockerRunParams(
           sharedPullParams,
           sharedVmSelectParams,
-          options.interactive.getOrElse(IsTerminal.isTerminal()),
+          options.interactive.getOrElse(PlatformDockerCommand.isTerminal()),
           options.exec.getOrElse(Execve.available())
         )
     }

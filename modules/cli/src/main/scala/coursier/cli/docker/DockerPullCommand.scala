@@ -3,12 +3,8 @@ package coursier.cli.docker
 import caseapp.core.RemainingArgs
 import coursier.cache.ArchiveCache
 import coursier.cli.CoursierCommand
-import coursier.docker.{DockerPull, DockerUnpack, DockerUtil, DockerVm}
+import coursier.docker.{DockerPull, DockerUnpack, DockerUtil}
 import coursier.util.Sync
-
-import scala.util.Properties
-import coursier.docker.vm.Vm
-import coursier.docker.vm.VmFiles
 
 object DockerPullCommand extends CoursierCommand[DockerPullOptions] {
   override def hidden = !experimentalFeatures
@@ -26,6 +22,8 @@ object DockerPullCommand extends CoursierCommand[DockerPullOptions] {
         sys.exit(1)
       case Right(params0) => params0
     }
+    val vmOpt = PlatformDockerCommand.vmOpt(params.sharedVmSelectParams)
+
     val pool   = Sync.fixedThreadPool(params.sharedPullParams.cache.parallel)
     val logger = params.sharedPullParams.output.logger()
     val cache  = params.sharedPullParams.cache.cache(pool, logger)
@@ -42,25 +40,16 @@ object DockerPullCommand extends CoursierCommand[DockerPullOptions] {
       archVariant = params.sharedPullParams.cpuVariant
     )
 
-    if (Properties.isLinux) {
-      val priviledgedArchiveCache = ArchiveCache.priviledged()
+    vmOpt match {
+      case None =>
+        val priviledgedArchiveCache = ArchiveCache.priviledged()
 
-      val layerDirs = DockerUnpack.unpack(priviledgedArchiveCache, dockerPullResults.layerArtifacts)
+        val layerDirs =
+          DockerUnpack.unpack(priviledgedArchiveCache, dockerPullResults.layerArtifacts)
 
-      System.err.println(s"${layerDirs.length} unpacked layers")
-    }
-    else {
-      val vmsDir = Vm.defaultVmDir()
-      val vm     = Vm.readFrom(vmsDir, params.sharedVmSelectParams.id)
-      vm.withSession { session =>
-        DockerVm.pullContainer(
-          vm.params.hostWorkDir,
-          cache,
-          dockerPullResults.layerFiles.map(os.Path(_)),
-          vm,
-          session
-        )
-      }
+        System.err.println(s"${layerDirs.length} unpacked layers")
+      case Some(vm) =>
+        PlatformDockerCommand.unpackInVm(vm, cache, dockerPullResults)
     }
   }
 }
