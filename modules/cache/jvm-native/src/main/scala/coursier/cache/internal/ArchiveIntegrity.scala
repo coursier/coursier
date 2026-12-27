@@ -122,7 +122,8 @@ private[coursier] object ArchiveIntegrity {
         catch {
           case _: ZipException =>
             Some(false)
-          case ex: EOFException if ex.getMessage.contains("ZLIB") =>
+          // no message if the end of the file is missing right after the compressed content
+          case ex: EOFException if Option(ex.getMessage).forall(_.contains("ZLIB")) =>
             Some(false)
         }
       }
