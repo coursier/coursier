@@ -25,21 +25,27 @@ trait CsScalaNativeModule extends ScalaNativeModule with CsScala3Module
       else opts.take(idx) ++ opts.drop(idx + 2)
     opts0 ++ Seq("-source", "3.3")
   }
+  def depManagement = Task {
+    super.depManagement() ++
+      CsScalaNativeModule.depManagement(scalaVersion(), scalaNativeBinaryVersion())
+  }
+}
+
+object CsScalaNativeModule {
+
   // From Scala 3.8 on, scalalib_native0.5_3 holds the whole standard library, and replaces
   // scalalib_native0.5_2.13. But Scala 2.13 artifacts used from Scala 3 (portable-scala-reflect,
   // via scala-java-time) still pull the latter, that has its own copy of the same classes, and that
   // nothing evicts, as its module name differs. Exclude it from portable-scala-reflect, the only
   // one of them here (scala3lib_native0.5_3 pulls scalalib_native0.5_3 anyway). The entry has no
   // version, so it adds the exclusion and leaves the version of portable-scala-reflect alone.
-  def depManagement = Task {
-    val sv = scalaVersion()
-    if (sv.startsWith("3.") && CsScalaModule.scala3Minor(sv) >= 8) {
-      val platformSuffix = s"_native${scalaNativeBinaryVersion()}"
-      super.depManagement() ++ Seq(
+  def depManagement(scalaVersion: String, scalaNativeBinaryVersion: String): Seq[Dep] =
+    if (scalaVersion.startsWith("3.") && CsScalaModule.scala3Minor(scalaVersion) >= 8) {
+      val platformSuffix = s"_native$scalaNativeBinaryVersion"
+      Seq(
         mvn"org.portable-scala:portable-scala-reflect${platformSuffix}_2.13"
           .exclude("org.scala-native" -> s"scalalib${platformSuffix}_2.13")
       )
     }
-    else super.depManagement()
-  }
+    else Nil
 }
