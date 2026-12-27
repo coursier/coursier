@@ -440,7 +440,10 @@ object install extends Install {
   object native       extends InstallNative
 }
 
-object docker extends Cross[Docker](Seq(ScalaVersions.scala3))
+object docker extends Cross[Docker](Seq(ScalaVersions.scala3)) {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends DockerNative
+}
 
 object cli extends Cli {
   object `jvm-native` extends SharedScalaSources
@@ -1471,6 +1474,9 @@ trait Exec extends JavaModule with CoursierPublishModule with CsMima {
 trait Docker extends CrossSbtModule with CsModule with CoursierPublishModule with CsMima {
   def jvmRelease   = scala3LatestJvmRelease
   def artifactName = "coursier-docker"
+  def sources = Task {
+    super.sources() ++ docker.`jvm-native`.sources()
+  }
   def moduleDeps = super.moduleDeps ++ Seq(
     cache.jvm(ScalaVersions.scala3),
     `archive-cache`(ScalaVersions.scala3),
@@ -1502,6 +1508,43 @@ trait Docker extends CrossSbtModule with CsModule with CoursierPublishModule wit
     def moduleDeps = super.moduleDeps ++ Seq(
       cache.jvm(ScalaVersions.scala3).test
     )
+    def sources = Task {
+      super.sources() ++ docker.`jvm-native`.testSources()
+    }
+  }
+}
+
+/** Pulls images, and runs and builds containers on Linux
+  *
+  * Containers run in VMs on other systems, that need JVM-only libraries.
+  */
+trait DockerNative extends CsModule with CsScalaNativeModule with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-docker"
+  def sources = Task {
+    super.sources() ++ docker.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    cache.native,
+    `archive-cache`.native,
+    exec.native
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
+  )
+  def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.jsoniterCore(scalaVersion()),
+    Deps.osLib
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def moduleDeps = super.moduleDeps ++ Seq(
+      cache.native.test
+    )
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ docker.`jvm-native`.testSources()
+    }
   }
 }
 

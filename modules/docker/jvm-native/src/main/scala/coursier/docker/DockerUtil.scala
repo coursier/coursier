@@ -2,10 +2,9 @@ package coursier.docker
 
 import com.github.plokhotnyuk.jsoniter_scala.core.{JsonValueCodec, readFromArray}
 import com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker
-import coursier.cache.CacheDefaults
+import coursier.cache.{CacheDefaults, CacheUrl, ConnectionBuilder}
 import coursier.cache.digest.messageDigest
 import coursier.cache.internal.{FileUtil, Retry}
-import coursier.cache.net.URL
 
 import java.io.{File, IOException}
 import java.math.BigInteger
@@ -32,8 +31,10 @@ object DockerUtil {
     // FIXME repo escaping!!!!
     val url = s"$authRegistry?service=registry.docker.io&scope=repository:$repoName:pull"
     val b = tokenRetry.retry {
-      val conn = new URL(url).openConnection()
-      FileUtil.readFully(conn.getInputStream)
+      // handles proxies and redirections, that URLs don't on Scala Native
+      val conn = ConnectionBuilder(url).connection()
+      try FileUtil.readFully(conn.getInputStream)
+      finally CacheUrl.closeConn(conn)
     } {
       case _: IOException =>
     }

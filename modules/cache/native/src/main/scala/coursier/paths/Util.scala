@@ -130,6 +130,9 @@ object Util {
 
   def useJni(beforeJni: Runnable): Boolean = useJni()
 
+  /** Whether the standard output is a terminal */
+  private[coursier] def isTerminal(): Boolean = Terminal.isTerminal
+
   private object Terminal {
     import scala.scalanative.meta.LinktimeInfo
     import scala.scalanative.posix.unistd
