@@ -141,6 +141,18 @@ object CacheLocks {
   private val urlLocks           = new ConcurrentHashMap[String, Object]
   private val urlLockDummyObject = new Object
 
+  /** Runs `f`, unless another thread of this JVM is already downloading `file`
+    *
+    * This goes by the file rather than by its URL: when the same URL is downloaded to several cache
+    * directories, waiting for one of these downloads doesn't make the file appear in the others.
+    *
+    * @param file
+    *   where the file is downloaded to in the cache
+    */
+  private[cache] def withDownloadLock[T](file: File)(f: => T): Option[T] =
+    // canonical path, as the same cache directory can be reached via symbolic links
+    withUrlLock(file.getCanonicalPath)(f)
+
   def withUrlLock[T](url: String)(f: => T): Option[T] = {
 
     val prev = urlLocks.putIfAbsent(url, urlLockDummyObject)

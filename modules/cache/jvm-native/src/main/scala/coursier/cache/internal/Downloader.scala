@@ -1294,7 +1294,7 @@ object Downloader {
     val connectionMark = hostThrottle.connectionMark(url)
     try
       retry.retryOpt0 {
-        val res0 = CacheLocks.withUrlLock(url) {
+        val res0 = CacheLocks.withDownloadLock(file) {
           try f
           catch {
             case nfe: FileNotFoundException if nfe.getMessage != null =>

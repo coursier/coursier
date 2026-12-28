@@ -12,6 +12,7 @@ import java.util.concurrent.{CountDownLatch, TimeUnit}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import scala.concurrent.duration.DurationInt
+import scala.util.Properties
 
 /** Behavioural baseline for the locking done around downloads.
   *
@@ -125,6 +126,27 @@ object FileCacheLockTests extends TestSuite {
 
           assert(lockOrPartFiles(dir / "cache").isEmpty)
         }
+      }
+    }
+
+    test("only one download for a cache reached via a symbolic link") {
+      if (Properties.isWin) "disabled"
+      else {
+        val log = new RequestLog
+        RawHttpServer.withServer(log)(handler(slowDownload = true)) { baseUrl =>
+          withTmpDir { dir =>
+            os.makeDir.all(dir / "cache")
+            os.symlink(dir / "link", dir / "cache")
+            val artifact = Artifact(s"$baseUrl/dir/foo.jar")
+            val results = runConcurrently(2) { idx =>
+              val cache = testCache(dir / (if (idx == 0) "cache" else "link"))
+              cache.file(artifact).run.unsafeRun(wrapExceptions = true)(cache.ec)
+            }
+            assert(results.forall(_.isRight))
+            assert(log.count("GET") == 1)
+          }
+        }
+        ""
       }
     }
 
