@@ -1,7 +1,6 @@
 package coursier.paths;
 
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -179,85 +178,7 @@ public class CachePath {
     }
 
     public static <V> V withStructureLock(File cache, Callable<V> callable) throws Exception {
-
-        int attemptCount = 1;
-        long retryDelay = structureLockInitialRetryDelay;
-        while (attemptCount < maxStructureLockAttemptCount) {
-            attemptCount = attemptCount + 1;
-
-            try {
-                return withStructureLockOnce(cache, callable);
-            }
-            catch (StructureLockException ex) {
-
-            }
-
-            Thread.sleep(retryDelay);
-            retryDelay = (long) (structureLockRetryDelayMultiplier * retryDelay);
-        }
-
-        return withStructureLockOnce(cache, callable);
-    }
-
-    private static <V> V withStructureLockOnce(File cache, Callable<V> callable) throws Exception {
-
-        // Should really be
-        //   return withStructureLock(cache.toPath(), callable);
-        // Keeping the former java.io based implem for now, as this is some quite sensitive code.
-
-        Path cachePath = cache.toPath();
-        Object intraProcessLock = lockFor(cachePath);
-
-        synchronized (intraProcessLock) {
-            File lockFile = new File(cache, ".structure.lock");
-            Util.createDirectories(lockFile.toPath().getParent());
-            FileChannel out = null;
-
-            try {
-                try {
-                    // not following symbolic links, so that a link planted here can't make us
-                    // create or open another file
-                    Util.deleteIfSymbolicLink(lockFile.toPath());
-                    out = FileChannel.open(
-                            lockFile.toPath(),
-                            StandardOpenOption.CREATE,
-                            StandardOpenOption.WRITE,
-                            LinkOption.NOFOLLOW_LINKS
-                    );
-                } catch (FileSystemException ex) {
-                    // what the former FileOutputStream-based implementation got as
-                    // FileNotFoundException
-                    throw throwExceptions ? ex : new StructureLockException(ex);
-                }
-
-                FileLock lock = null;
-                try {
-                    try {
-                        lock = out.lock();
-                    } catch (FileNotFoundException ex) {
-                        throw throwExceptions ? ex : new StructureLockException(ex);
-                    } catch (OverlappingFileLockException ex) {
-                        throw throwExceptions ? ex : new StructureLockException(ex);
-                    }
-
-                    try {
-                        return callable.call();
-                    }
-                    finally {
-                        lock.release();
-                        lock = null;
-                        out.close();
-                        out = null;
-                        lockFile.delete();
-                    }
-                }
-                finally {
-                    if (lock != null) lock.release();
-                }
-            } finally {
-                if (out != null) out.close();
-            }
-        }
+        return withStructureLock(cache.toPath(), callable);
     }
 
     public static <V> V withStructureLock(Path cache, Callable<V> callable) throws Exception {
@@ -288,51 +209,43 @@ public class CachePath {
         synchronized (intraProcessLock) {
             Path lockFile = cache.resolve(".structure.lock");
             Util.createDirectories(lockFile.getParent());
-            FileChannel channel = null;
 
-            try {
-
-                try {
-                    // not following symbolic links, so that a link planted here can't make us
-                    // create, open, or delete another file
-                    Util.deleteIfSymbolicLink(lockFile);
-                    channel = FileChannel.open(
-                            lockFile,
-                            StandardOpenOption.CREATE,
-                            StandardOpenOption.WRITE,
-                            StandardOpenOption.DELETE_ON_CLOSE,
-                            LinkOption.NOFOLLOW_LINKS
-                    );
-                } catch (FileNotFoundException ex) {
-                    throw throwExceptions ? ex : new StructureLockException(ex);
-                }
-
-                FileLock lock = null;
-                try {
+            while (true) {
+                try (FileChannel channel = openStructureLockFile(lockFile)) {
+                    FileLock lock;
                     try {
                         lock = channel.lock();
-                    } catch (FileNotFoundException ex) {
-                        throw throwExceptions ? ex : new StructureLockException(ex);
                     } catch (OverlappingFileLockException ex) {
                         throw throwExceptions ? ex : new StructureLockException(ex);
                     }
 
-                    try {
-                        return callable.call();
-                    }
-                    finally {
-                        lock.release();
-                        lock = null;
-                        channel.close();
-                        channel = null;
-                    }
+                    // If its former owner deleted that file since we opened it, others may have
+                    // created and locked a new one, so that's the one we need the lock of.
+                    // (Closing the channel releases the lock.)
+                    if (!LockFiles.isDeleted(channel))
+                        try {
+                            return callable.call();
+                        } finally {
+                            LockFiles.deleteAndRelease(lockFile, channel, lock);
+                        }
                 }
-                finally {
-                    if (lock != null) lock.release();
-                }
-            } finally {
-                if (channel != null) channel.close();
             }
+        }
+    }
+
+    private static FileChannel openStructureLockFile(Path lockFile) throws Exception {
+        try {
+            // not following symbolic links, so that a link planted here can't make us create, open,
+            // or delete another file
+            Util.deleteIfSymbolicLink(lockFile);
+            return FileChannel.open(
+                    lockFile,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                    LinkOption.NOFOLLOW_LINKS
+            );
+        } catch (FileSystemException ex) {
+            throw throwExceptions ? ex : new StructureLockException(ex);
         }
     }
 
