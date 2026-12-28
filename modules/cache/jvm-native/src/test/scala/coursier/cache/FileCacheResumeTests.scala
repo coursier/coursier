@@ -5,6 +5,7 @@ import coursier.util.{Artifact, Task}
 import utest._
 
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 import scala.concurrent.duration.DurationInt
 
@@ -360,32 +361,110 @@ object FileCacheResumeTests extends TestSuite {
       }
     }
 
-    test("a truncated fixed-length response is not detected") {
+    test("a truncated fixed-length response") {
 
-      // Current behaviour, pinned here as a baseline rather than endorsed. A response announcing
-      // `Content-Length: 512` and then hanging up after 40 bytes is reported as a clean end of
-      // stream by HttpURLConnection, and nothing downstream compares the bytes read against the
-      // announced length - so a truncated artifact is moved into cache and reported as a success.
-      // Only a checksum would catch it, and checksums are optional.
+      // HttpURLConnection reports these as a clean end of stream: it's up to the cache to compare
+      // what it got to the announced length
 
-      val log = new RequestLog
+      def check(
+        handler: RequestLog.Entry => RawHttpServer.Response,
+        initialPart: Option[Array[Byte]] = None
+      )(f: (RequestLog, FileCache[Task], String, Either[ArtifactError, File]) => Unit): Unit = {
+        val log = new RequestLog
+        RawHttpServer.withServer(log)(handler) { baseUrl =>
+          withTmpDir { dir =>
+            val cache = testCache(dir).copy(retry = 3)
+            val url   = s"$baseUrl/dir/foo.jar"
+            for (content <- initialPart)
+              os.write(os.Path(partFile(cache, url)), content, createFolders = true)
+            f(log, cache, url, run(cache, url))
+          }
+        }
+      }
 
-      RawHttpServer.withServer(log) { _ =>
-        RawHttpServer.truncatedFixedLength(body, truncateAt)
-      } { baseUrl =>
-        withTmpDir { dir =>
+      def checkContent(res: Either[ArtifactError, File]): Unit = {
+        val f          = res.fold(e => throw new Exception(e.describe), identity)
+        val downloaded = os.read.bytes(os.Path(f))
+        assert(java.util.Arrays.equals(downloaded, body))
+      }
 
-          val cache = testCache(dir)
-          val url   = s"$baseUrl/dir/foo.jar"
-
-          val res = run(cache, url)
-          val f   = res.fold(e => throw new Exception(e.describe), identity)
-
-          assert(os.size(os.Path(f)) == truncateAt.toLong)
+      test("is resumed") {
+        check { req =>
+          RawHttpServer.rangeStart(req) match {
+            case Some(from) => RawHttpServer.partialContent(body, from)
+            case None       => RawHttpServer.truncatedFixedLength(body, truncateAt)
+          }
+        } { (log, cache, url, res) =>
+          checkContent(res)
+          assert(log.methods == List("GET", "GET"))
+          assert(log.entries(1).range.contains(s"bytes=$truncateAt-"))
           assert(layout(cache, url) == Seq(
             (".foo.jar.checked", 0L),
-            ("foo.jar", truncateAt.toLong)
+            ("foo.jar", body.length.toLong)
           ))
+        }
+      }
+
+      test("is resumed when it is itself a range") {
+        val secondCut = 100
+        check(
+          req =>
+            RawHttpServer.rangeStart(req) match {
+              case Some(`truncateAt`) =>
+                RawHttpServer.partialContent(body, truncateAt)
+                  .copy(bodyBytesToSend = Some(secondCut - truncateAt))
+              case Some(from) => RawHttpServer.partialContent(body, from)
+              case None       => RawHttpServer.ok(body)
+            },
+          initialPart = Some(body.take(truncateAt))
+        ) { (log, _, _, res) =>
+          checkContent(res)
+          assert(
+            log.entries.toList.flatMap(_.range) ==
+              List(s"bytes=$truncateAt-", s"bytes=$secondCut-")
+          )
+        }
+      }
+
+      test("is downloaded again from a server ignoring ranges") {
+        val count = new AtomicInteger
+        check { _ =>
+          if (count.incrementAndGet() == 1) RawHttpServer.truncatedFixedLength(body, truncateAt)
+          else RawHttpServer.ok(body)
+        } { (log, _, _, res) =>
+          checkContent(res)
+          assert(log.methods == List("GET", "GET"))
+        }
+      }
+
+      test("is an error if it keeps happening") {
+        check(_ => RawHttpServer.truncatedFixedLength(body, truncateAt)) { (log, cache, url, res) =>
+          res match {
+            case Left(e: ArtifactError.DownloadError) =>
+              val message = e.describe
+              assert(message.contains(url))
+              assert(message.contains(s"got $truncateAt B, expected ${body.length} B"))
+            case other => sys.error(s"Expected a download error, got $other")
+          }
+          assert(log.methods == List("GET", "GET", "GET"))
+          // nothing made it to the cache, but for what to resume from
+          assert(layout(cache, url) == Seq((".foo.jar.part", truncateAt.toLong)))
+        }
+      }
+
+      test("Content-Length is ignored if the response is chunked") {
+        check { _ =>
+          val resp = RawHttpServer.ok(body)
+          resp.copy(
+            headers = Seq(
+              "Content-Length"    -> (body.length + 10).toString,
+              "Transfer-Encoding" -> "chunked"
+            ),
+            chunked = true
+          )
+        } { (log, _, _, res) =>
+          checkContent(res)
+          assert(log.methods == List("GET"))
         }
       }
     }

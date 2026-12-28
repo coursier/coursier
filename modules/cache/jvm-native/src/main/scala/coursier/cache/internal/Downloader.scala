@@ -532,15 +532,23 @@ import scala.util.control.NonFatal
                 }
                 FileUtil.newOutputStreamNoFollow(tmp.toPath, append = partialDownload)
               }
-              try Downloader.readFullyTo(
-                  in,
-                  out,
-                  logger,
-                  url,
-                  if (partialDownload) alreadyDownloaded else 0L,
-                  bufferSize
-                )
-              finally out.close()
+              val offset         = if (partialDownload) alreadyDownloaded else 0L
+              val expectedLenOpt = lenOpt.filter(_ => !Downloader.isChunked(conn))
+              // When a connection is closed before the end of a fixed-length body, the JVM's
+              // HttpURLConnection reports a regular end of stream, so that's for us to notice,
+              // while the HTTP stacks used on Scala Native report an error. What we got stays in
+              // tmp, for the next attempt to resume from.
+              val total =
+                try Downloader.readFullyTo(in, out, logger, url, offset, bufferSize)
+                catch {
+                  case e: IOException
+                      if expectedLenOpt.nonEmpty &&
+                      Option(e.getMessage).exists(_.startsWith("Premature EOF")) =>
+                    tmp.length()
+                }
+                finally out.close()
+              for (len0 <- expectedLenOpt if total - offset < len0)
+                throw new Downloader.IncompleteResponseException(total - offset, len0)
             }
             finally {
               in.close()
@@ -1100,6 +1108,17 @@ object Downloader {
   private def isGzipEncoded(conn: URLConnection): Boolean =
     conn.getContentEncoding == "gzip"
 
+  /** Whether the body of a response is chunked, in which case its `Content-Length`, if any, is to
+    * be ignored
+    */
+  private def isChunked(conn: URLConnection): Boolean =
+    Option(conn.getHeaderField("Transfer-Encoding"))
+      .exists(_.split(',').exists(_.trim.equalsIgnoreCase("chunked")))
+
+  /** Thrown when a connection is closed before we got the whole response */
+  private final class IncompleteResponseException(received: Long, expected: Long)
+      extends IOException(s"Incomplete response: got $received B, expected $expected B")
+
   /** The `Last-Modified` time of a response, in milliseconds since the epoch
     *
     * `URLConnection#getLastModified` parses the header with the deprecated `Date.parse`, which
@@ -1126,6 +1145,11 @@ object Downloader {
       .filter(_ > 0L)
   }
 
+  /** Copies `in` to `out`
+    *
+    * @return
+    *   how much of the file was downloaded in total, `alreadyDownloaded` included
+    */
   private def readFullyTo(
     in: InputStream,
     out: OutputStream,
@@ -1133,13 +1157,13 @@ object Downloader {
     url: String,
     alreadyDownloaded: Long,
     bufferSize: Int
-  ): Unit = {
+  ): Long = {
 
     // not Array.fill, which sets the elements one by one, for each and every download
     val b = new Array[Byte](bufferSize)
 
     @tailrec
-    def helper(count: Long): Unit = {
+    def helper(count: Long): Long = {
       val read = in.read(b)
       if (read >= 0) {
         out.write(b, 0, read)
@@ -1147,6 +1171,8 @@ object Downloader {
         logger.downloadProgress(url, count + read)
         helper(count + read)
       }
+      else
+        count
     }
 
     helper(alreadyDownloaded)
@@ -1305,6 +1331,8 @@ object Downloader {
         // attempt resumes from what the .part file already holds. Note this is an
         // InterruptedIOException, not a SocketException, so the case above doesn't cover it.
         case _: java.net.SocketTimeoutException => Retry.Failed(None)
+        // the connection was closed midway: the next attempt resumes from the .part file too
+        case _: IncompleteResponseException => Retry.Failed(None)
         // Is that case really necessary?
         case e: IOException
             if Downloader.retryableHttpResponseCode(e).nonEmpty =>
