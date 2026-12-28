@@ -1135,7 +1135,8 @@ object Downloader {
     bufferSize: Int
   ): Unit = {
 
-    val b = Array.fill[Byte](bufferSize)(0)
+    // not Array.fill, which sets the elements one by one, for each and every download
+    val b = new Array[Byte](bufferSize)
 
     @tailrec
     def helper(count: Long): Unit = {
