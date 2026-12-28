@@ -110,6 +110,53 @@ object CredentialsParserTests extends TestSuite {
       }
     }
 
+    test("options") {
+      test("transparent") {
+        val res = CredentialsParser.parse("maven.pkg.github.com[transparent=true] x:tok")
+        val expectedRes = Right(
+          DirectCredentials("maven.pkg.github.com", "x", "tok").copy(transparent = true)
+        )
+        assert(res == expectedRes)
+      }
+      test("several, with realm") {
+        val res = CredentialsParser.parse(
+          "http://artifacts.foo.com:8081(tha realm)[ auto=false, pass-on-redirect=true ] alex:my-pass"
+        )
+        val expectedRes = Right(
+          DirectCredentials("http://artifacts.foo.com:8081", "alex", "my-pass").copy(
+            realm = Some("tha realm"),
+            matchHost = false,
+            passOnRedirect = true
+          )
+        )
+        assert(res == expectedRes)
+      }
+      test("https-only") {
+        val res = CredentialsParser.parse("nexus.local[https-only=false] alex:my-pass")
+        assert(res.map(_.httpsOnly) == Right(false))
+      }
+      test("empty") {
+        val res = CredentialsParser.parse("artifacts.foo.com[] alex:my-pass")
+        assert(res == Right(DirectCredentials("artifacts.foo.com", "alex", "my-pass")))
+      }
+      test("brackets in password") {
+        val res = CredentialsParser.parse("artifacts.foo.com alex:my[pass]")
+        assert(res == Right(DirectCredentials("artifacts.foo.com", "alex", "my[pass]")))
+      }
+      test("unknown option") {
+        val res = CredentialsParser.parse("artifacts.foo.com[foo=true] alex:my-pass")
+        assert(res.left.exists(_.contains("Unknown credentials option 'foo'")))
+      }
+      test("invalid value") {
+        val res = CredentialsParser.parse("artifacts.foo.com[auto=nope] alex:my-pass")
+        assert(res.isLeft)
+      }
+      test("no value") {
+        val res = CredentialsParser.parse("artifacts.foo.com[auto] alex:my-pass")
+        assert(res.isLeft)
+      }
+    }
+
   }
 
 }

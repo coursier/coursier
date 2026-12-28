@@ -142,7 +142,7 @@ import scala.util.control.NonFatal
   // Reference file - if it exists, and we get not found errors on some URLs, we assume
   // we can keep track of these missing, and not try to get them again later.
   private lazy val referenceFileOpt = artifact.extra.get("metadata").map { a =>
-    localFile(a.url, a.authentication.flatMap(_.userOpt))
+    localFile(a.url, a.authentication.flatMap(_.cachePathUserOpt))
   }
 
   private val cacheErrors = artifact.changing ||
@@ -719,7 +719,8 @@ import scala.util.control.NonFatal
       case None => EitherT.point(())
       case Some(toCheck) =>
         blockingIOE {
-          val toCheckFile    = localFile(toCheck.url, toCheck.authentication.flatMap(_.userOpt))
+          val toCheckFile =
+            localFile(toCheck.url, toCheck.authentication.flatMap(_.cachePathUserOpt))
           val toCheckErrFile = errFile(toCheckFile).toPath
           if (Files.exists(toCheckFile.toPath) || Files.exists(toCheckErrFile))
             Right(())
@@ -897,7 +898,7 @@ import scala.util.control.NonFatal
 
     logger.checkingArtifact(url, artifact)
 
-    val file = localFile(url, artifact.authentication.flatMap(_.userOpt))
+    val file = localFile(url, artifact.authentication.flatMap(_.cachePathUserOpt))
 
     def run =
       if (url.startsWith("file:/") && !localArtifactsShouldBeCached)

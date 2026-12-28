@@ -23,7 +23,13 @@ import dataclass.{data, since}
   @since
   matchHost: Boolean = DirectCredentials.defaultMatchHost,
   httpsOnly: Boolean = DirectCredentials.defaultHttpsOnly,
-  passOnRedirect: Boolean = DirectCredentials.defaultPassOnRedirect
+  passOnRedirect: Boolean = DirectCredentials.defaultPassOnRedirect,
+  /** Whether the files downloaded with these credentials are cached as if there were none
+    *
+    * See `coursier.core.Authentication.transparent`.
+    */
+  @since
+  transparent: Boolean = DirectCredentials.defaultTransparent
 ) extends Credentials {
 
   def withUsername(username: String): DirectCredentials =
@@ -86,7 +92,7 @@ import dataclass.{data, since}
       optional = optional,
       httpsOnly = httpsOnly,
       passOnRedirect = passOnRedirect
-    )
+    ).copy(transparent = transparent)
 
   def get(): Seq[DirectCredentials] =
     Seq(this)
@@ -111,6 +117,8 @@ object DirectCredentials {
   def defaultHttpsOnly: Boolean =
     true
   def defaultPassOnRedirect: Boolean =
+    false
+  def defaultTransparent: Boolean =
     false
 
   private val hostPattern =

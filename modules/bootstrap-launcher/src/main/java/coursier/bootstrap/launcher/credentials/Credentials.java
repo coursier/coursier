@@ -25,6 +25,8 @@ public abstract class Credentials implements Serializable {
   public static List<Credentials> credentials() throws IOException {
     List<Credentials> list = new ArrayList<>(credentialsFromProperties());
     list.addAll(credentialsFromConfig());
+    // last, so that credentials explicitly passed for GitHub Packages take precedence
+    GitHubTokenCredentials.fromEnv().ifPresent(list::add);
     return list;
   }
 

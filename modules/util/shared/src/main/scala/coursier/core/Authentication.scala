@@ -18,7 +18,15 @@ import dataclass.{data, since}
   httpsOnly: Boolean,
   passOnRedirect: Boolean,
   @since
-  byNameHttpHeaders: Seq[() => Seq[(String, String)]] = Nil
+  byNameHttpHeaders: Seq[() => Seq[(String, String)]] = Nil,
+  /** Whether the files downloaded with this authentication are cached as if there was none
+    *
+    * By default, files downloaded with credentials are stored under `https/user@host/…` in the
+    * cache, rather than under `https/host/…`. When true, they're stored at the same place as if
+    * they were downloaded without credentials, see `cachePathUserOpt`.
+    */
+  @since
+  transparent: Boolean = false
 ) {
 
   @deprecated("Use the override accepting an Option[String] as user", "2.1.25")
@@ -46,6 +54,10 @@ import dataclass.{data, since}
     userOpt.getOrElse {
       sys.error("Deprecated method not supported when userOpt is empty")
     }
+
+  /** The user name to put in the cache paths of the files downloaded with this authentication */
+  def cachePathUserOpt: Option[String] =
+    if (transparent) None else userOpt
 
   def withUser(newUser: String): Authentication =
     copy(userOpt = Some(newUser))

@@ -70,7 +70,7 @@ import scala.util.control.NonFatal
     val dir = CachePath.localFile(
       mainUrl,
       location,
-      artifact.authentication.flatMap(_.userOpt).orNull,
+      artifact.authentication.flatMap(_.cachePathUserOpt).orNull,
       true
     )
     val finalDir = shortPathDirectory match {

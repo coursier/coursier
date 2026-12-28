@@ -61,6 +61,13 @@ object SharedRepositoryParser {
       Right(Repositories.centralGcsEu)
     else if (s == "gcs-asia")
       Right(Repositories.centralGcsAsia)
+    else if (s.startsWith("github:"))
+      s.stripPrefix("github:").stripSuffix("/").split("/", -1) match {
+        case Array(owner, repo) if owner.nonEmpty && repo.nonEmpty =>
+          Right(Repositories.github(owner, repo))
+        case _ =>
+          Left(s"Malformed GitHub Packages repository '$s', expected github:owner/repo")
+      }
     else if (s.startsWith("apache:"))
       Right(Repositories.apache(s.stripPrefix("apache:")))
     else
