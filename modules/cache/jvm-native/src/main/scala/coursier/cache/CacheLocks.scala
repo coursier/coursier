@@ -2,11 +2,11 @@ package coursier.cache
 
 import java.io.{File, IOException}
 import java.nio.channels.{FileChannel, FileLock, OverlappingFileLockException}
-import java.nio.file.{AccessDeniedException, Files, LinkOption, Path, StandardOpenOption}
+import java.nio.file.{AccessDeniedException, LinkOption, Path, StandardOpenOption}
 import java.util.concurrent.{Callable, ConcurrentHashMap}
 
 import coursier.cache.internal.Retry
-import coursier.paths.{CachePath, Util}
+import coursier.paths.{CachePath, LockFiles, Util}
 
 import scala.annotation.tailrec
 import scala.concurrent.duration.DurationInt
@@ -49,11 +49,9 @@ object CacheLocks {
 
     val lockFile = CachePath.lockFile(file).toPath
 
-    var channel: FileChannel = null
-
-    withStructureLock(cache) {
+    def openLockFile(): FileChannel = withStructureLock(cache) {
       Util.createDirectories(lockFile.getParent)
-      channel = retry.retry {
+      retry.retry {
         // not following symbolic links, so that a link planted here by someone else having
         // write access to the cache can't make us create or open another file
         Util.deleteIfSymbolicLink(lockFile)
@@ -67,6 +65,8 @@ object CacheLocks {
         case _: AccessDeniedException if Properties.isWin =>
       }
     }
+
+    var channel = openLockFile()
 
     @tailrec
     def loop(): T = {
@@ -96,17 +96,24 @@ object CacheLocks {
             None
           else if (lock == null)
             ifLocked
+          else if (LockFiles.isDeleted(channel)) {
+            // The former owner of the lock deleted that file since we opened it. Others may have
+            // created and locked a new one since then, so that's the one we need the lock of.
+            lock.release()
+            lock = null
+            channel.close()
+            channel = null
+            channel = openLockFile()
+            None
+          }
           else
             try Some(f)
             finally {
-              lock.release()
+              val lock0 = lock
               lock = null
+              LockFiles.deleteAndRelease(lockFile, channel, lock0)
               channel.close()
               channel = null
-              try Files.deleteIfExists(lockFile)
-              catch {
-                case _: AccessDeniedException if Properties.isWin =>
-              }
             }
         }
         finally if (lock != null)

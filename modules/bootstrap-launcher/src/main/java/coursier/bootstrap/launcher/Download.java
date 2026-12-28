@@ -28,6 +28,7 @@ import java.util.stream.Stream;
 import coursier.bootstrap.launcher.credentials.Credentials;
 import coursier.bootstrap.launcher.credentials.DirectCredentials;
 import coursier.paths.CachePath;
+import coursier.paths.LockFiles;
 
 class Download {
 
@@ -259,13 +260,17 @@ class Download {
                                 }
                                 Thread.sleep(20L);
                                 retry = true;
+                            } else if (LockFiles.isDeleted(out)) {
+                                // its former owner deleted that lock file since we opened it, get
+                                // the lock of the one that may have replaced it
+                                retry = true;
                             } else
                                 try {
                                     doDownload(url, sha256OrNull, tmpDest, dest);
                                     downloaded = true;
                                 }
                                 finally {
-                                    lockFile.delete();
+                                    LockFiles.deleteAndRelease(lockFile.toPath(), out, lock);
                                 }
                         }
                         catch (OverlappingFileLockException e) {
