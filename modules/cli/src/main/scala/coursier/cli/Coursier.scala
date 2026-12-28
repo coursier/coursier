@@ -34,6 +34,7 @@ object Coursier extends CommandsEntryPoint {
   val commands = Seq(
     about.About,
     bootstrap.Bootstrap,
+    coursier.cli.cache.CachePrune,
     cat.Cat,
     channel.Channel,
     config.Config,

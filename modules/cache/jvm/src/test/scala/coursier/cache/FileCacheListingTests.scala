@@ -56,7 +56,9 @@ object FileCacheListingTests extends TestSuite {
   private def cacheLayout(cache: FileCache[Task], dir: os.Path): Seq[String] = {
     val cacheDir = dir / "cache"
     if (os.exists(cacheDir))
-      os.walk(cacheDir).filter(os.isFile).map(_.relativeTo(cacheDir).last).sorted
+      os.walk(cacheDir).filter(
+        os.isFile
+      ).filter(_.last != CacheUsage.markerName).map(_.relativeTo(cacheDir).last).sorted
     else
       Nil
   }

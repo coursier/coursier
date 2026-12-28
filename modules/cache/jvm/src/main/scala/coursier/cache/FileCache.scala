@@ -218,6 +218,18 @@ import scala.util.control.NonFatal
   def localFile(url: String, user: Option[String] = None): File =
     FileCache.localFile0(url, location, user, localArtifactsShouldBeCached)
 
+  /** Records the directories of `files` as used now, like fetching them does
+    *
+    * Meant for tools that keep the result of a resolution, and reuse it without going through
+    * coursier: calling this when reusing it keeps `cs cache prune` from removing its files.
+    *
+    * @return
+    *   false if some of `files` don't exist anymore, in which case the result shouldn't be reused,
+    *   and should be computed again instead
+    */
+  def markUsed(files: Seq[Path]): Boolean =
+    CacheUsage.markUsed(location.toPath, files, clock.instant())
+
   import FileCache.{auxiliaryFile, clearAuxiliaryFiles}
 
   override def loggerOpt: Some[CacheLogger] =
@@ -388,6 +400,14 @@ import scala.util.control.NonFatal
     EitherT[F, ArtifactError, Artifact](artifact0.map(Right(_)))
       .flatMap { a =>
         filePerPolicy0(a, policy, retry, ttl)
+      }
+      .flatMap { f =>
+        EitherT[F, ArtifactError, File] {
+          S.delay {
+            CacheUsage.markUsed(location.toPath, f.toPath, clock.instant())
+            Right(f)
+          }
+        }
       }
   }
 
