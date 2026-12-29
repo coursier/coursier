@@ -8,7 +8,7 @@ Prefer minimal, local, reversible changes and follow existing patterns.
 - Build tool: Mill (`./mill`) with config in `build.mill`.
 - Languages: Scala (JVM + Scala.js + Scala Native), some Java, docs tooling.
 - Test framework: uTest (`utest.runner.Framework`).
-- Active cross Scala versions: `2.13.18`, `3.9.0`. `2.12.21` only for the modules sbt-coursier depends on (util, core, cache, coursier) and the modules testing them, see `ScalaVersions` in `mill-build`. Scala.js and Scala Native modules are Scala 3 only and not cross-built (no bracket in their task paths): `scala3` (3.3.x), but `cli.native` follows the JVM CLI (`scala3Cli`).
+- Active cross Scala versions: `2.13.18`, `3.3.9`. `2.12.21` only for the modules sbt-coursier depends on (util, core, cache, coursier) and the modules testing them, see `ScalaVersions` in `mill-build`. Scala.js and Scala Native modules are Scala 3 only and not cross-built (no bracket in their task paths): `scala3` (3.3.x) for the former, `scala3Native` (3.9.x) for the latter, `cli.native` included (the JVM CLI uses `scala3Cli`).
 - Formatting: Scalafmt (`.scalafmt.conf`, max column 100).
 - CI source of truth: `.github/workflows/ci.yml`.
 
@@ -188,7 +188,8 @@ Notes:
 - Add tests close to the changed module (`modules/*/(jvm|js|native|shared|jvm-native)/src/test`).
 - `shared` is JVM + JS + Native, `jvm-native` is JVM + Native. Tests in `cache/jvm-native` run on
   both, against `RawHttpServer` rather than http4s.
-- `modules/cli/jvm-native` is shared by the JVM CLI and `cli.native`, both on `scala3Cli`.
+- `modules/cli/jvm-native` is shared by the JVM CLI (on `scala3Cli`) and `cli.native` (on
+  `scala3Native`).
 - Prefer targeted unit tests before broad suites.
 - Keep tests deterministic and CI-friendly.
 - Reuse existing test infra helpers for network/repository scenarios.
