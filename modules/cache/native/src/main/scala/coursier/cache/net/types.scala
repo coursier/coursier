@@ -1,6 +1,6 @@
 package coursier.cache.net
 
-import java.io.{IOException, InputStream}
+import java.io.{IOException, InputStream, OutputStream}
 
 /** Scala Native counterparts of the `java.net` / `javax.net.ssl` types the cache is written
   * against.
@@ -35,6 +35,8 @@ abstract class HttpURLConnection extends URLConnection {
   def getResponseCode: Int
   def setRequestMethod(method: String): Unit
   def setInstanceFollowRedirects(followRedirects: Boolean): Unit
+  def setDoOutput(doOutput: Boolean): Unit
+  def getOutputStream: OutputStream
   def getErrorStream: InputStream
   def disconnect(): Unit
 }

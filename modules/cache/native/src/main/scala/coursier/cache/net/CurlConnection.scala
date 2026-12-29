@@ -33,6 +33,7 @@ private[net] final class CurlConnection(
       url = url,
       method = method,
       headers = HttpConnection.requestHeaders(requestProperties),
+      bodyOpt = requestBody,
       proxyOpt = proxyOpt,
       proxyAuthorizationOpt = requestProperties.get("proxy-authorization").map(_._2),
       caFileOpt = caFileOpt,
@@ -53,6 +54,7 @@ private[net] final class CurlRequest(
   val url: URL,
   val method: String,
   val headers: Seq[(String, String)],
+  val bodyOpt: Option[Array[Byte]],
   val proxyOpt: Option[Proxy],
   val proxyAuthorizationOpt: Option[String],
   val caFileOpt: Option[String],
@@ -434,6 +436,18 @@ private[net] object CurlEngine {
         case "GET"  =>
         case "HEAD" => setLong(easy, CURLOPT_NOBODY, 1L)
         case other  => setPtr(easy, CURLOPT_CUSTOMREQUEST, toCString(other))
+      }
+
+      for (body <- req.bodyOpt) {
+        // The size has to be set first, libcurl copying that many bytes from the second option.
+        // It is a curl_off_t, 64-bit like long on LP64 platforms.
+        val ptr = alloc[Byte](math.max(body.length, 1))
+        if (body.length > 0)
+          string.memcpy(ptr, body.at(0), body.length.toCSize)
+        setLong(easy, CURLOPT_POSTFIELDSIZE_LARGE, body.length.toLong)
+        setPtr(easy, CURLOPT_COPYPOSTFIELDS, ptr)
+        // Don't wait for a "100 Continue" before sending large bodies, HttpURLConnection doesn't
+        req.headerList = curl.curl_slist_append(req.headerList, c"Expect:")
       }
 
       for (caFile <- req.caFileOpt)

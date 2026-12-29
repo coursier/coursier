@@ -53,6 +53,7 @@ private[net] object CurlConstants {
   private final val LONG          = 0
   private final val OBJECTPOINT   = 10000
   private final val FUNCTIONPOINT = 20000
+  private final val OFF_T         = 30000
 
   final val CURLOPT_WRITEDATA                = OBJECTPOINT + 1
   final val CURLOPT_URL                      = OBJECTPOINT + 2
@@ -70,8 +71,10 @@ private[net] object CurlConstants {
   final val CURLOPT_NOSIGNAL                 = LONG + 99
   final val CURLOPT_PRIVATE                  = OBJECTPOINT + 103
   final val CURLOPT_CONNECTTIMEOUT_MS        = LONG + 156
+  final val CURLOPT_POSTFIELDSIZE_LARGE      = OFF_T + 120
   final val CURLOPT_HTTP_TRANSFER_DECODING   = LONG + 157
   final val CURLOPT_HTTP_CONTENT_DECODING    = LONG + 158
+  final val CURLOPT_COPYPOSTFIELDS           = OBJECTPOINT + 165
   final val CURLOPT_NOPROXY                  = OBJECTPOINT + 177
   final val CURLOPT_PROXYHEADER              = OBJECTPOINT + 228
   final val CURLOPT_HEADEROPT                = LONG + 229

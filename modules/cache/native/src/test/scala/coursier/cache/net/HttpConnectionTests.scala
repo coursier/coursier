@@ -1,8 +1,14 @@
 package coursier.cache.net
 
 import java.io.{BufferedReader, IOException, InputStreamReader}
-import java.net.{InetAddress, MalformedURLException, ServerSocket, SocketTimeoutException}
-import java.nio.charset.StandardCharsets.US_ASCII
+import java.net.{
+  InetAddress,
+  MalformedURLException,
+  ProtocolException,
+  ServerSocket,
+  SocketTimeoutException
+}
+import java.nio.charset.StandardCharsets.{US_ASCII, UTF_8}
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -153,6 +159,44 @@ object HttpConnectionTests extends TestSuite {
         assertThrows[MalformedURLException] {
           URL("https://example.com/a b")
         }
+      }
+
+      test("sends request bodies") {
+        def post(baseUrl: String, body: String): String = {
+          val conn = URL(s"$baseUrl/post").openConnection().asInstanceOf[HttpURLConnection]
+          try {
+            conn.setRequestMethod("POST")
+            conn.setDoOutput(true)
+            conn.setRequestProperty("Content-Type", "text/plain")
+            conn.getOutputStream.write(body.getBytes(UTF_8))
+            conn.getOutputStream.close()
+            assert(conn.getResponseCode == 200)
+            new String(FileUtil.readFully(conn.getInputStream), UTF_8)
+          }
+          finally conn.disconnect()
+        }
+
+        // libcurl asks for a "100 Continue" by default before sending bodies larger than 1 MB
+        val bodies = Seq("", "héllo", "0123456789" * 200000)
+        val log    = new RequestLog
+        RawHttpServer.withRunningServer(log, keepAlive = true) { entry =>
+          RawHttpServer.ok(entry.body)
+        } { server =>
+          for (body <- bodies) {
+            val sameBody = post(server.baseUrl, body) == body
+            assert(sameBody)
+          }
+        }
+        assert(log.methods == bodies.map(_ => "POST"))
+        assert(log.entries.forall(_.header("Content-Type").contains("text/plain")))
+        val contentLengths = log.entries.map(_.header("Content-Length"))
+        assert(contentLengths == bodies.map(b => Some(b.getBytes(UTF_8).length.toString)))
+        assert(log.entries.forall(_.header("Expect").isEmpty))
+      }
+
+      test("getOutputStream needs setDoOutput(true)") {
+        val conn = URL("http://localhost/post").openConnection().asInstanceOf[HttpURLConnection]
+        assertThrows[ProtocolException](conn.getOutputStream)
       }
 
       test("skips 1xx interim responses before the final response") {
