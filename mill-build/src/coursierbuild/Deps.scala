@@ -16,8 +16,14 @@ object Deps {
   def dataClassVersion = "0.3.3-20261229.095534-2"
   def dataClass        = mvn"io.github.alexarchambault::data-class:$dataClassVersion"
   def dataClass3       = mvn"io.github.alexarchambault:data-class_3:$dataClassVersion"
-  def dataClassPlugin =
-    mvn"io.github.alexarchambault:::data-class-plugin:$dataClassVersion"
+  def dataClassPlugin(sv: String) = {
+    // Snapshot build numbers are specific to each module, and the plugin for
+    // ScalaVersions.scala3Native has a different one than the other data-class modules
+    val version =
+      if (sv == ScalaVersions.scala3Native) "0.3.3-20261229.095534-1"
+      else dataClassVersion
+    mvn"io.github.alexarchambault:::data-class-plugin:$version"
+  }
   def dependency   = mvn"io.get-coursier::dependency::0.3.4"
   def directories  = mvn"io.get-coursier.util:directories-jni:0.2.0"
   def diffUtils    = mvn"io.github.java-diff-utils:java-diff-utils:4.18"

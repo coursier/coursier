@@ -93,7 +93,7 @@ trait DataClassModuleBase extends CsScalaModule {
     if (usesDataClassPlugin) Deps.dataClass3 else Deps.dataClass
   )
   def scalacPluginMvnDeps = super.scalacPluginMvnDeps() ++ {
-    if (usesDataClassPlugin) Seq(Deps.dataClassPlugin)
+    if (usesDataClassPlugin) Seq(Deps.dataClassPlugin(dataClassScalaVersion))
     else Nil
   }
   def scalacOptions = super.scalacOptions() ++ {
@@ -110,6 +110,11 @@ trait DataClassModule extends DataClassModuleBase with CrossModuleBase {
 /** `DataClassModuleBase` for the modules only built for Scala 3 */
 trait Scala3DataClassModule extends DataClassModuleBase with CsScala3Module {
   protected def dataClassScalaVersion = ScalaVersions.scala3
+}
+
+/** `DataClassModuleBase` for the Scala Native modules */
+trait NativeDataClassModule extends DataClassModuleBase with CsScalaNativeModule {
+  protected def dataClassScalaVersion = ScalaVersions.scala3Native
 }
 
 object util extends Module {
@@ -484,7 +489,7 @@ trait UtilJs extends CsScalaJsModule with Util with Scala3DataClassModule {
   }
 }
 // Published as snapshots only until the Native public API is settled
-trait UtilNative extends CsScalaNativeModule with Util with Scala3DataClassModule
+trait UtilNative extends CsScalaNativeModule with Util with NativeDataClassModule
     with SnapshotOnlyPublishModule {
   def sources = Task {
     super.sources() ++ util.shared.sources() ++ util.`jvm-native`.sources()
@@ -609,7 +614,7 @@ trait CacheJvm extends CacheJvmBase with DataClassModule with Scala212SnapshotOn
   }
 }
 // Published as snapshots only until the Native public API is settled
-trait CacheNative extends Cache with CsScalaNativeModule with Scala3DataClassModule
+trait CacheNative extends Cache with CsScalaNativeModule with NativeDataClassModule
     with SnapshotOnlyPublishModule {
   def sources = Task {
     super.sources() ++ cache.shared.sources() ++ cache.shared.sourcesScala3() ++
@@ -1397,10 +1402,10 @@ trait Cli extends CsModule
   * cross-compiled to Native, so no command that resolves is available here, and `archive-cache` is
   * JVM-only, so `get` goes through `FileCache` only.
   *
-  * Built with the Scala version of the JVM CLI, that it shares `modules/cli/jvm-native` with.
+  * Built with [[ScalaVersions.scala3Native]] like the other Scala Native modules, while the JVM
+  * CLI, that it shares `modules/cli/jvm-native` with, uses [[ScalaVersions.scala3Cli]].
   */
 trait CliNative extends CsModule with CsScalaNativeModule {
-  def scalaVersion = ScalaVersions.scala3Cli
   def sources = Task {
     super.sources() ++ cli.`jvm-native`.sources()
   }

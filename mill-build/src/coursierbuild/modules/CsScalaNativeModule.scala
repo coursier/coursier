@@ -3,21 +3,27 @@ package coursierbuild.modules
 import coursierbuild.ScalaVersions
 import mill._, mill.scalalib._, mill.scalanativelib._
 
-/** The Scala Native modules are all built with Scala 3 only, and aren't cross-built, like the
-  * Scala.js ones (see [[CsScalaJsModule]]).
+/** The Scala Native modules are all built with [[ScalaVersions.scala3Native]] only, and aren't
+  * cross-built, like the Scala.js ones (see [[CsScalaJsModule]]).
   */
 trait CsScalaNativeModule extends ScalaNativeModule with CsScala3Module
     with CsScalaNativeToolchain {
-  def scalaNativeVersion  = ScalaVersions.scalaNative
-  def scalacPluginMvnDeps = Task(super[ScalaNativeModule].scalacPluginMvnDeps())
+  override def scalaVersion = ScalaVersions.scala3Native
+  def scalaNativeVersion    = ScalaVersions.scalaNative
+  def scalacPluginMvnDeps   = Task(super[ScalaNativeModule].scalacPluginMvnDeps())
   // --release only makes sense when targetting the JVM, and Scala Native's javalib
   // isn't a strict subset of any JDK release anyway. -Yfuture-lazy-vals (see CsScalaModule)
   // picks the lazy vals implementation of JVM bytecode, and requires --release.
+  //
+  // The sources are mostly shared with modules built with ScalaVersions.scala3 and Scala 2, so
+  // stick to the language version of the former (see LatestScala3Module too).
   def scalacOptions = Task {
     val opts = super.scalacOptions().filter(_ != "-Yfuture-lazy-vals")
     val idx  = opts.indexOf("--release")
-    if (idx < 0) opts
-    else opts.take(idx) ++ opts.drop(idx + 2)
+    val opts0 =
+      if (idx < 0) opts
+      else opts.take(idx) ++ opts.drop(idx + 2)
+    opts0 ++ Seq("-source", "3.3")
   }
   // From Scala 3.8 on, scalalib_native0.5_3 holds the whole standard library, and replaces
   // scalalib_native0.5_2.13. But Scala 2.13 artifacts used from Scala 3 (portable-scala-reflect,
