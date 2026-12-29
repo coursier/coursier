@@ -28,17 +28,42 @@ import java.util.stream.Stream;
 import coursier.bootstrap.launcher.credentials.Credentials;
 import coursier.bootstrap.launcher.credentials.DirectCredentials;
 import coursier.paths.CachePath;
+import coursier.paths.LockFiles;
 
 class Download {
 
     private final int concurrentDownloadCount;
     private final File cacheDir;
     private final List<DirectCredentials> directCredentials;
+    private final int connectTimeoutMs;
+    private final int readTimeoutMs;
 
     Download(int concurrentDownloadCount, File cacheDir, List<DirectCredentials> directCredentials) {
+        this(
+            concurrentDownloadCount,
+            cacheDir,
+            directCredentials,
+            Timeouts.connectTimeoutMs(),
+            Timeouts.readTimeoutMs()
+        );
+    }
+
+    /**
+     * @param connectTimeoutMs 0 for no timeout
+     * @param readTimeoutMs 0 for no timeout
+     */
+    Download(
+        int concurrentDownloadCount,
+        File cacheDir,
+        List<DirectCredentials> directCredentials,
+        int connectTimeoutMs,
+        int readTimeoutMs
+    ) {
         this.concurrentDownloadCount = concurrentDownloadCount;
         this.cacheDir = cacheDir;
         this.directCredentials = Collections.unmodifiableList(directCredentials);
+        this.connectTimeoutMs = connectTimeoutMs;
+        this.readTimeoutMs = readTimeoutMs;
     }
 
     static Download getDefault() {
@@ -103,8 +128,13 @@ class Download {
         }
     }
 
-    private void doDownload(URL url, String sha256OrNull, File tmpDest, File dest) throws IOException {
+    // visible for testing
+    void doDownload(URL url, String sha256OrNull, File tmpDest, File dest) throws IOException {
         URLConnection conn = url.openConnection();
+        // Without these, a server that stops answering blocks the launcher forever. The read
+        // timeout applies to each read, not to the download as a whole.
+        conn.setConnectTimeout(connectTimeoutMs);
+        conn.setReadTimeout(readTimeoutMs);
         if (conn instanceof HttpURLConnection) {
             final Optional<String> userInfoOpt = Optional.ofNullable(url.getUserInfo());
             final Optional<String> userInfoUserOpt = userInfoOpt.map(userInfo -> userInfo.split(":", 2)[0]);
@@ -230,13 +260,17 @@ class Download {
                                 }
                                 Thread.sleep(20L);
                                 retry = true;
+                            } else if (LockFiles.isDeleted(out)) {
+                                // its former owner deleted that lock file since we opened it, get
+                                // the lock of the one that may have replaced it
+                                retry = true;
                             } else
                                 try {
                                     doDownload(url, sha256OrNull, tmpDest, dest);
                                     downloaded = true;
                                 }
                                 finally {
-                                    lockFile.delete();
+                                    LockFiles.deleteAndRelease(lockFile.toPath(), out, lock);
                                 }
                         }
                         catch (OverlappingFileLockException e) {

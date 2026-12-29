@@ -37,8 +37,10 @@ the URL of every file being downloaded.
 A request that fails is retried, with an exponential backoff between attempts. By default, coursier
 makes up to 5 attempts in total, whatever made them fail.
 
-A connection error, a connect or read timeout, or an SSL error is retried after 10 ms, then twice as
-long after each of the next failures, up to 20 seconds.
+A connection error, a connect or read timeout, an SSL error, or a connection closed before all the
+bytes announced by `Content-Length` were received is retried after 10 ms, then twice as long after
+each of the next failures, up to 20 seconds. If part of the file was downloaded, the next attempt
+resumes from there when the server supports it.
 
 The HTTP responses [curl's `--retry`](https://curl.se/docs/manpage.html#--retry) retries are retried
 too, with the same backoff as curl: 1 second after the first one, twice as long after each of the

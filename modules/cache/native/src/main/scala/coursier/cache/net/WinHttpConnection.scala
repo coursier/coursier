@@ -578,7 +578,8 @@ private[net] object WinHttpConnection {
       // The server hung up in the middle of the body. Like curl's CURLE_PARTIAL_FILE and the
       // JVM's "Premature EOF", this is a plain IOException rather than a SocketException, so that
       // Downloader doesn't retry the download straight away (what was received is in the .part
-      // file, for the next attempt to resume from).
+      // file, for the next attempt to resume from), unless the length of the body was known: it
+      // recognizes truncated fixed-length bodies from the start of that message.
       // A real Windows reports a chunked body cut at a chunk boundary as an invalid response,
       // Wine as a connection error
       case ERROR_WINHTTP_CONNECTION_ERROR | ERROR_WINHTTP_INVALID_SERVER_RESPONSE if bodyPhase =>

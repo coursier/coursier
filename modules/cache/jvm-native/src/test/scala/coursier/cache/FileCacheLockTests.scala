@@ -8,9 +8,11 @@ import utest._
 import java.io.{File, FileOutputStream}
 import java.nio.channels.FileChannel
 import java.nio.file.{Files, StandardCopyOption, StandardOpenOption}
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import scala.concurrent.duration.DurationInt
+import scala.util.Properties
 
 /** Behavioural baseline for the locking done around downloads.
   *
@@ -127,6 +129,27 @@ object FileCacheLockTests extends TestSuite {
       }
     }
 
+    test("only one download for a cache reached via a symbolic link") {
+      if (Properties.isWin) "disabled"
+      else {
+        val log = new RequestLog
+        RawHttpServer.withServer(log)(handler(slowDownload = true)) { baseUrl =>
+          withTmpDir { dir =>
+            os.makeDir.all(dir / "cache")
+            os.symlink(dir / "link", dir / "cache")
+            val artifact = Artifact(s"$baseUrl/dir/foo.jar")
+            val results = runConcurrently(2) { idx =>
+              val cache = testCache(dir / (if (idx == 0) "cache" else "link"))
+              cache.file(artifact).run.unsafeRun(wrapExceptions = true)(cache.ec)
+            }
+            assert(results.forall(_.isRight))
+            assert(log.count("GET") == 1)
+          }
+        }
+        ""
+      }
+    }
+
     test("watch a download owned by someone else") {
 
       // Simulates another process holding the lock on the artifact while downloading it: the lock
@@ -215,6 +238,88 @@ object FileCacheLockTests extends TestSuite {
       }
       test("after a failed download") {
         check(found = false, expectSuccess = false)
+      }
+    }
+
+    test("a lock file deleted by its former owner isn't used") {
+
+      // A owns the lock, and B waits for it. A then deletes the lock file and releases the lock,
+      // which B gets. C comes last, and must not get a lock of its own on a new lock file.
+
+      withTmpDir { dir =>
+        val cacheDir = (dir / "cache").toIO
+        val file     = new File(cacheDir, "dir/foo.jar")
+
+        def await(latch: CountDownLatch): Unit =
+          if (!latch.await(30L, TimeUnit.SECONDS))
+            sys.error("Timeout")
+
+        val aOwns    = new CountDownLatch(1)
+        val bWaits   = new CountDownLatch(1)
+        val bOwns    = new CountDownLatch(1)
+        val cWaits   = new CountDownLatch(1)
+        val owners   = new AtomicInteger
+        val overlaps = new AtomicInteger
+
+        def owning(f: => Unit): Unit = {
+          if (owners.incrementAndGet() > 1)
+            overlaps.incrementAndGet()
+          try f
+          finally owners.decrementAndGet()
+        }
+        def waiting(latch: CountDownLatch): Option[Unit] = {
+          latch.countDown()
+          Thread.sleep(10L)
+          None
+        }
+
+        runConcurrently(3) {
+          case 0 =>
+            CacheLocks.withLockOr(cacheDir, file)(
+              owning {
+                aOwns.countDown()
+                await(bWaits)
+              },
+              None
+            )
+          case 1 =>
+            await(aOwns)
+            CacheLocks.withLockOr(cacheDir, file)(
+              owning {
+                bOwns.countDown()
+                // released early if C wrongly gets the lock too
+                await(cWaits)
+              },
+              waiting(bWaits)
+            )
+          case 2 =>
+            await(bOwns)
+            CacheLocks.withLockOr(cacheDir, file)(
+              owning(cWaits.countDown()),
+              waiting(cWaits)
+            )
+        }
+
+        assert(overlaps.get() == 0)
+        assert(lockOrPartFiles(dir / "cache").isEmpty)
+      }
+    }
+
+    test("an interrupted thread can take and release locks") {
+      withTmpDir { dir =>
+        val cacheDir = (dir / "cache").toIO
+        val file     = new File(cacheDir, "dir/foo.jar")
+        val res = CacheLocks.withLockOr(cacheDir, file)(
+          {
+            Thread.currentThread().interrupt()
+            2
+          },
+          None
+        )
+        // also clears the interrupted status
+        assert(Thread.interrupted())
+        assert(res == 2)
+        assert(lockOrPartFiles(dir / "cache").isEmpty)
       }
     }
 

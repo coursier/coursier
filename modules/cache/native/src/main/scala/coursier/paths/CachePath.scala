@@ -2,8 +2,8 @@ package coursier.paths
 
 import java.io.{File, FileNotFoundException}
 import java.net.{MalformedURLException, URI, URISyntaxException}
-import java.nio.channels.{FileChannel, FileLock, OverlappingFileLockException}
-import java.nio.file.{FileSystemException, Files, LinkOption, Path, Paths, StandardOpenOption}
+import java.nio.channels.{FileChannel, OverlappingFileLockException}
+import java.nio.file.{FileSystemException, LinkOption, Path, Paths, StandardOpenOption}
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 
@@ -159,58 +159,48 @@ object CachePath {
     intraProcessLock.synchronized {
       val lockFile = cache.resolve(".structure.lock")
       Util.createDirectories(lockFile.getParent)
-      var channel: FileChannel = null
 
-      try {
-        /* Deliberately not DELETE_ON_CLOSE, matching the `File` overload of the JVM
-         * `CachePath.withStructureLock` - the one the cache actually calls. A close on the failure
-         * path would unlink the very file the current holder is locked on, and the next attempt
-         * would then create a fresh one and lock that instead. The lock file is removed on the
-         * success path below.
-         */
-        channel =
-          try {
-            // not following symbolic links, so that a link planted here can't make us create or
-            // open another file
-            Util.deleteIfSymbolicLink(lockFile)
-            FileChannel.open(
-              lockFile,
-              StandardOpenOption.CREATE,
-              StandardOpenOption.WRITE,
-              LinkOption.NOFOLLOW_LINKS
-            )
-          }
-          catch {
-            case ex: FileNotFoundException =>
-              throw if (throwExceptions) ex else new StructureLockException(ex)
-            case ex: FileSystemException =>
-              throw if (throwExceptions) ex else new StructureLockException(ex)
-          }
-
-        var lock: FileLock = null
+      var res: Option[V] = None
+      while (res.isEmpty) {
+        val channel = openStructureLockFile(lockFile)
         try {
-          lock =
+          val lock =
             try channel.lock()
             catch {
-              case ex: FileNotFoundException =>
-                throw if (throwExceptions) ex else new StructureLockException(ex)
               case ex: OverlappingFileLockException =>
                 throw if (throwExceptions) ex else new StructureLockException(ex)
             }
 
-          try callable.call()
-          finally {
-            lock.release()
-            lock = null
-            channel.close()
-            channel = null
-            Files.deleteIfExists(lockFile)
-          }
+          // If its former owner deleted that file since we opened it, others may have created and
+          // locked a new one, so that's the one we need the lock of.
+          // (Closing the channel releases the lock.)
+          if (!LockFiles.isDeleted(channel))
+            try res = Some(callable.call())
+            finally LockFiles.deleteAndRelease(lockFile, channel, lock)
         }
-        finally if (lock != null) lock.release()
+        finally channel.close()
       }
-      finally if (channel != null) channel.close()
+      res.get
     }
   }
+
+  private def openStructureLockFile(lockFile: Path): FileChannel =
+    try {
+      // not following symbolic links, so that a link planted here can't make us create, open, or
+      // delete another file
+      Util.deleteIfSymbolicLink(lockFile)
+      FileChannel.open(
+        lockFile,
+        StandardOpenOption.CREATE,
+        StandardOpenOption.WRITE,
+        LinkOption.NOFOLLOW_LINKS
+      )
+    }
+    catch {
+      case ex: FileNotFoundException =>
+        throw if (throwExceptions) ex else new StructureLockException(ex)
+      case ex: FileSystemException =>
+        throw if (throwExceptions) ex else new StructureLockException(ex)
+    }
 
 }

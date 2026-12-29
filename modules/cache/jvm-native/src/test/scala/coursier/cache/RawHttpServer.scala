@@ -13,10 +13,9 @@ import scala.util.control.NonFatal
 /** A minimal HTTP server for the tests http4s cannot serve.
   *
   * Two things are needed for the resume tests and awkward to get out of a well-behaved server: a
-  * response body cut short mid-flight, and byte ranges. Note that the body has to be cut short
-  * *inside a chunk* - a response that announces a `Content-Length` and then sends fewer bytes is
-  * accepted without complaint by `HttpURLConnection`, and never produces the partial download the
-  * resume path needs.
+  * response body cut short mid-flight, and byte ranges. Note that `HttpURLConnection` only
+  * complains about a body cut short *inside a chunk*. It accepts a response that announces a
+  * `Content-Length` and then sends fewer bytes, which is for the cache to detect.
   *
   * Each connection is served on its own thread, so tests can have several fetches in flight - which
   * the locking tests need, and which a handler that blocks (to hold a download open) relies on. As

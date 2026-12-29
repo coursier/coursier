@@ -218,8 +218,8 @@ CLI options and API parameters take precedence over environment variables and Ja
 | Cache policy / mode | `COURSIER_MODE` | `coursier.mode` | `update-changing,missing` | CLI: `-m` / `--mode` (e.g. `offline`, `force`) |
 | Changing artifact [TTL](ttl.md) | `COURSIER_TTL` | `coursier.ttl` | `24 hours` | CLI: `-l` / `--ttl`; accepts `0s`, `Inf`, etc. |
 | Checksums | `COURSIER_CHECKSUMS` | `coursier.checksums` | `SHA-1,none` | CLI: `--checksum`; comma-separated list |
-| HTTP connect timeout | `COURSIER_CONNECT_TIMEOUT` | `coursier.connect-timeout` | `30 s` | `0` or `Inf` disables |
-| HTTP read timeout | `COURSIER_READ_TIMEOUT` | `coursier.read-timeout` | `1 min` | `0` or `Inf` disables |
+| HTTP connect timeout | `COURSIER_CONNECT_TIMEOUT` | `coursier.connect-timeout` | `30 s` | `0` or `Inf` disables. Also used by bootstrap launchers |
+| HTTP read timeout | `COURSIER_READ_TIMEOUT` | `coursier.read-timeout` | `1 min` | `0` or `Inf` disables. Also used by bootstrap launchers |
 | Parallel downloads | — | `coursier.parallel-download-count` | `6` | Used by API and bootstrap launchers; CLI uses `-n` / `--parallel` (default `6`) |
 | Max HTTP redirects | — | `coursier.http.maxRedirects`, then `http.maxRedirects` | `20` | — |
 | `User-Agent` header | — | `coursier.http.agent` | `Coursier/2.1 (+https://github.com/coursier)` | CLI: `--user-agent`; `CI` adds `ci`, CLI adds `cli` |
