@@ -2,7 +2,7 @@ package coursier.cache
 
 import scala.cli.config.Secret
 
-/** The part of [[CacheDefaults]] that leans on Scala CLI's config types, which are JVM-only. */
+/** The part of [[CacheDefaults]] that leans on Scala CLI's config types */
 abstract class PlatformCacheDefaults {
 
   lazy val cacheServerBasicAuth: Option[Secret[String]] =

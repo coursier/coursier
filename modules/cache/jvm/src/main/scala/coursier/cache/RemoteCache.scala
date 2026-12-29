@@ -2,6 +2,7 @@ package coursier.cache
 
 import com.github.plokhotnyuk.jsoniter_scala.core._
 import coursier.cache.internal.{ArchiveIntegrity, RemoteCacheHelpers}
+import coursier.cache.net.HttpURLConnection
 import coursier.cache.server.Model
 import coursier.cache.server.Model.{Artifact => ModelArtifact, _}
 import coursier.paths.CachePath
@@ -9,7 +10,7 @@ import coursier.util.{Artifact, EitherT, Sync, Task, WebPage}
 import dataclass.{data, since}
 
 import java.io.{ByteArrayOutputStream, File}
-import java.net.{HttpURLConnection, URI, URL}
+import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -78,7 +79,7 @@ import scala.util.Try
     val rawPathUri = new URI(s"$serverUrl/path")
     Option(rawGetUri.getRawUserInfo) match {
       case Some(userInfo) =>
-        def strip(uri: URI): URL = new URI(
+        def strip(uri: URI): String = new URI(
           uri.getScheme,
           null, // userInfo
           uri.getHost,
@@ -86,18 +87,18 @@ import scala.util.Try
           uri.getPath,
           uri.getQuery,
           uri.getFragment
-        ).toURL
+        ).toString
         (strip(rawGetUri), strip(rawPathUri), Some(Secret(userInfo)))
       case None =>
-        (rawGetUri.toURL, rawPathUri.toURL, basicAuth)
+        (rawGetUri.toString, rawPathUri.toString, basicAuth)
     }
   }
 
   private def postToUrl[R: JsonValueCodec](
-    url: URL,
+    url: String,
     body: Array[Byte]
   ): Either[ArtifactError, R] = {
-    val conn = url.openConnection()
+    val conn = CacheUrl.openConnection(url, Nil, None)
       .asInstanceOf[HttpURLConnection]
     try {
       conn.setRequestMethod("POST")

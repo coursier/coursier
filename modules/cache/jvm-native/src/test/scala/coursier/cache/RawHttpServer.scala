@@ -2,7 +2,7 @@ package coursier.cache
 
 import java.io.{BufferedReader, InputStreamReader, OutputStream}
 import java.net.{InetAddress, ServerSocket, Socket}
-import java.nio.charset.StandardCharsets.US_ASCII
+import java.nio.charset.StandardCharsets.{ISO_8859_1, US_ASCII, UTF_8}
 import java.util.concurrent.{ConcurrentHashMap, ConcurrentLinkedQueue}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
@@ -77,7 +77,8 @@ final class RawHttpServer(
 
   private def handle(socket: Socket): Unit =
     try {
-      val reader = new BufferedReader(new InputStreamReader(socket.getInputStream, US_ASCII))
+      // ISO-8859-1 maps bytes to chars one to one, which allows to read bodies with this too
+      val reader = new BufferedReader(new InputStreamReader(socket.getInputStream, ISO_8859_1))
       var more   = true
       while (more) {
         val requestLine = reader.readLine()
@@ -97,8 +98,21 @@ final class RawHttpServer(
             line = reader.readLine()
           }
 
-          val entry = RequestLog.Entry(method, path, headers)
-          log.record(method, path, headers)
+          val contentLength = headers
+            .collectFirst { case (k, v) if k.equalsIgnoreCase("Content-Length") => v.toInt }
+            .getOrElse(0)
+          val bodyChars = new Array[Char](contentLength)
+          var bodyLen   = 0
+          var read      = 0
+          while (bodyLen < contentLength && read >= 0) {
+            read = reader.read(bodyChars, bodyLen, contentLength - bodyLen)
+            if (read > 0)
+              bodyLen += read
+          }
+          val body = new String(new String(bodyChars, 0, bodyLen).getBytes(ISO_8859_1), UTF_8)
+
+          val entry = RequestLog.Entry(method, path, headers, body)
+          log.record(method, path, headers, body)
 
           write(socket.getOutputStream, method, handler(entry))
 

@@ -7,9 +7,7 @@ import coursier.util.EnvValues
 
 import scala.cli.config.{ConfigDb, Keys, Secret}
 
-/** The part of [[CacheEnv]] that reads Scala CLI's configuration file, or uses its config types -
-  * its config library is JVM-only.
-  */
+/** The part of [[CacheEnv]] that reads Scala CLI's configuration file, or uses its config types */
 abstract class PlatformCacheEnv {
 
   /** Computes the default cache server Basic auth from the passed env vars and Java properties */
