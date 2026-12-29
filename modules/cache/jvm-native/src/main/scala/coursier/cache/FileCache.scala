@@ -21,7 +21,6 @@ import coursier.cache.internal.{
   DownloadResult,
   FileCacheHelpers,
   FileUtil,
-  PlatformRemoteCache,
   Retry
 }
 import coursier.cache.net.{HostnameVerifier, SSLSocketFactory}
@@ -730,7 +729,7 @@ import scala.util.control.NonFatal
     * See [[RemoteCache.substituteFor]] for the settings that [[RemoteCache]] gets from this cache.
     */
   private[cache] lazy val remoteCacheSubstitute: Option[Cache[F]] =
-    if (allowCacheSubstitution) PlatformRemoteCache.substituteFor(this)
+    if (allowCacheSubstitution) RemoteCache.substituteFor(this, Cache.default)
     else None
 
   lazy val ec = ExecutionContext.fromExecutorService(pool)

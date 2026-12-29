@@ -705,8 +705,12 @@ trait CacheNative extends Cache with CsScalaNativeModule with NativeDataClassMod
     `scala-cli-config`.native
   )
   def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.jsoniterCore(scalaVersion()),
     Deps.scalaJavaTime,
     Deps.scalaJavaLocales
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
   )
   object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
     def mvnDeps = Task {
@@ -1996,6 +2000,7 @@ trait CliTests extends CsModule { self =>
       Set(
         "PackAboutTests.scala",
         "PackBootstrapTests.scala",
+        "PackCacheServerTests.scala",
         "PackConfigTests.scala",
         "PackDockerTests.scala",
         "PackFetchTests.scala",

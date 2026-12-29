@@ -24,7 +24,7 @@ final case class CacheParams(
   userAgent: Option[String] = None,
   userAgentComments: Seq[String] = Nil,
   rejectNonAuthoritativeResponses: Boolean = false
-) extends PlatformCacheParams {
+) {
 
   def withCacheLocation(cacheLocation: java.io.File): CacheParams =
     copy(cacheLocation = cacheLocation)
@@ -96,8 +96,19 @@ final case class CacheParams(
           c = c.copy(credentials = Nil)
         c = c.addCredentials(credentials*)
         c
+      case rc: RemoteCache[Task] =>
+        rc.copy(
+          location = cacheLocation,
+          logger = logger,
+          pool = pool,
+          fileFallback = Some(basicCustomizations(Cache.defaultLocalCache)),
+          cachePolicies = cachePolicies,
+          ttl = overrideTtl.orElse(ttl)
+        )
+      // .withLocalArtifactsShouldBeCached(cacheLocalArtifacts)
       case other =>
-        customizeOtherCache(other, pool, logger, overrideTtl, basicCustomizations)
+        // FIXME Warn users if they customize that aren't going to be used
+        other
     }
   }
 
