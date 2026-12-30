@@ -69,7 +69,7 @@ object Deps {
   // Only used from cache.native, built with Scala 3.3.x: scala-java-locales 1.6.0 and later, and
   // scala-java-time 2.8.0 and later, are built with Scala 3.9.0, whose TASTy files 3.3.x can't read
   def scalaJavaLocales = mvn"io.github.cquiroz::scala-java-locales::1.6.0"
-  def scalaJavaTime    = mvn"io.github.cquiroz::scala-java-time::2.7.0"
+  def scalaJavaTime    = mvn"io.github.cquiroz::scala-java-time::2.11.0"
   def scalaCliConfig(sv: String) =
     if (sv.startsWith("2.12"))
       mvn"org.virtuslab.scala-cli::config:1.1.3"
