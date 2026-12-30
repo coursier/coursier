@@ -3,7 +3,7 @@ package coursier.paths
 import java.io.{File, FileNotFoundException}
 import java.net.{MalformedURLException, URI, URISyntaxException}
 import java.nio.channels.{FileChannel, FileLock, OverlappingFileLockException}
-import java.nio.file.{FileSystemException, Files, LinkOption, Path, Paths, StandardOpenOption}
+import java.nio.file.{FileSystemException, LinkOption, Path, Paths, StandardOpenOption}
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 
@@ -204,7 +204,9 @@ object CachePath {
             lock = null
             channel.close()
             channel = null
-            Files.deleteIfExists(lockFile)
+            // like the Java implementation, ignoring failures: on Windows, the file can't be
+            // deleted while other processes have it open
+            lockFile.toFile.delete()
           }
         }
         finally if (lock != null) lock.release()
