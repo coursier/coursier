@@ -180,6 +180,23 @@ object ExecveTests extends TestSuite {
           runFdsAndCheck(nativeImage)
         }
 
+        test("standard descriptors are inherited even if close-on-exec") {
+          val fds    = Seq(0, 1, 2)
+          val former = fds.map(Libc.getFdFlags(_))
+          assert(former.forall(_ >= 0))
+          def closeOnExec = fds.map(Libc.getFdFlags(_) & Libc.FD_CLOEXEC)
+          try {
+            for (fd <- fds)
+              assert(Libc.setFdFlags(fd, Libc.FD_CLOEXEC) >= 0)
+            assert(closeOnExec == Seq(1, 1, 1))
+            Descriptors.prepareExecve(Array.empty[Int])
+            assert(closeOnExec == Seq(0, 0, 0))
+          }
+          finally
+            for ((fd, flags) <- fds.zip(former))
+              Libc.setFdFlags(fd, flags)
+        }
+
         // These run in the test JVM: they must not get to the point where shutdown hooks run
         // or the working directory changes
 

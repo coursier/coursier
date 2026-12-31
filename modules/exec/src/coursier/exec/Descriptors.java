@@ -47,14 +47,15 @@ final class Descriptors {
 
   /**
    * Linux: marks all the descriptors of the current process close-on-exec, except 0, 1, 2,
-   * and {@code inheritedFds}, from which that flag is removed
+   * and {@code inheritedFds}, from which that flag is removed if something set it
    *
    * @param inheritedFds as returned by {@link #check(int[])}
    */
   static void prepareExecve(int[] inheritedFds) throws ErrnoException {
+    for (int fd = 0; fd <= 2; fd++)
+      setCloseOnExec(fd, false);
     for (int fd : inheritedFds)
-      if (fd > 2)
-        setCloseOnExec(fd, false);
+      setCloseOnExec(fd, false);
 
     for (int fd : openFds())
       if (fd > 2 && Arrays.binarySearch(inheritedFds, fd) < 0)
