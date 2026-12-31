@@ -4,10 +4,12 @@ import java.io.{EOFException, File, FilterInputStream, InputStream}
 import java.math.BigInteger
 import java.nio.file.{Files, NoSuchFileException}
 import java.security.NoSuchAlgorithmException
-import java.util.zip.{GZIPInputStream, ZipException, ZipFile}
+import java.util.zip.ZipException
 
 import scala.jdk.CollectionConverters._
+import scala.util.Using
 
+import coursier.cache.internal.zip.ZipFile
 import coursier.cache.{ArtifactError, CacheLocks, ExpectedChecksum, FileCache}
 import coursier.util.{EitherT, EnvEntry, Sync}
 
@@ -113,13 +115,17 @@ private[coursier] object ArchiveIntegrity {
       try {
         fis = Files.newInputStream(file.toPath)
         try {
-          readAndDiscard(new Limits(file).limit(new GZIPInputStream(fis, 64 * 1024), sizeFactor))
+          // releases native memory on Scala Native
+          Using.resource(PlatformGzip.inputStream(fis, 64 * 1024)) { is =>
+            readAndDiscard(new Limits(file).limit(is, sizeFactor))
+          }
           Some(true)
         }
         catch {
           case _: ZipException =>
             Some(false)
-          case ex: EOFException if ex.getMessage.contains("ZLIB") =>
+          // no message if the end of the file is missing right after the compressed content
+          case ex: EOFException if Option(ex.getMessage).forall(_.contains("ZLIB")) =>
             Some(false)
         }
       }

@@ -144,21 +144,37 @@ abstract class LaunchTests extends TestSuite with LauncherOptions {
     }
 
     test("python") {
-      val output =
-        os.proc(
-          launcher,
-          "launch",
-          "--python",
-          "io.get-coursier:scalapy-echo_2.13:1.0.7",
-          "--",
-          "a",
-          "b",
-          "foo"
-        )
-          .call()
-          .out.text()
-      val expectedOutput = "a b foo" + System.lineSeparator()
-      assert(output == expectedOutput)
+      val cmd = os.proc(
+        launcher,
+        "launch",
+        "--python",
+        "io.get-coursier:scalapy-echo_2.13:1.0.7",
+        "--",
+        "a",
+        "b",
+        "foo"
+      )
+      if (isScalaNative) {
+        val res = cmd.call(check = false, mergeErrIntoOut = true)
+        assert(res.exitCode == 1)
+        assert(res.out.text().trim() == "--python is not supported by this launcher")
+      }
+      else {
+        val output         = cmd.call().out.text()
+        val expectedOutput = "a b foo" + System.lineSeparator()
+        assert(output == expectedOutput)
+      }
+    }
+
+    test("no fork") {
+      if (isScalaNative) {
+        val res = os.proc(launcher, "launch", "--fork=false", "io.get-coursier:echo:1.0.1")
+          .call(check = false, mergeErrIntoOut = true)
+        assert(res.exitCode == 1)
+        assert(res.out.text().startsWith("--fork=false is not supported by this launcher"))
+      }
+      else
+        "Disabled"
     }
 
     test("extra jars") {

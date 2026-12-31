@@ -1,6 +1,6 @@
 package coursier.cache.net
 
-import java.io.{IOException, InputStream}
+import java.io.{IOException, InputStream, OutputStream}
 
 /** Scala Native counterparts of the `java.net` / `javax.net.ssl` types the cache is written
   * against.
@@ -35,6 +35,8 @@ abstract class HttpURLConnection extends URLConnection {
   def getResponseCode: Int
   def setRequestMethod(method: String): Unit
   def setInstanceFollowRedirects(followRedirects: Boolean): Unit
+  def setDoOutput(doOutput: Boolean): Unit
+  def getOutputStream: OutputStream
   def getErrorStream: InputStream
   def disconnect(): Unit
 }
@@ -58,5 +60,8 @@ trait HostnameVerifier
 class SSLException(message: String, cause: Throwable) extends IOException(message, cause) {
   def this(message: String) = this(message, null)
 }
+
+/** The TLS connection couldn't be established, because of an invalid certificate for example */
+final class SSLHandshakeException(message: String) extends SSLException(message)
 
 final case class Proxy(host: String, port: Int)

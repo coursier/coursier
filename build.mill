@@ -125,9 +125,11 @@ object util extends Module {
   object native       extends UtilNative
 }
 object core extends Module {
-  object shared extends SharedScalaSources
-  object jvm    extends Cross[CoreJvm](ScalaVersions.all)
-  object js     extends CoreJs
+  object shared       extends SharedScalaSources
+  object `jvm-native` extends SharedScalaSources
+  object jvm          extends Cross[CoreJvm](ScalaVersions.all)
+  object js           extends CoreJs
+  object native       extends CoreNative
 }
 object cache extends Module {
   object shared       extends SharedScalaSources
@@ -136,7 +138,14 @@ object cache extends Module {
   object js           extends CacheJs
   object native       extends CacheNative
 }
-object `archive-cache` extends Cross[ArchiveCache](ScalaVersions.allButScala212)
+// Scala CLI's config library, vendored for Scala Native, see modules/scala-cli-config/README.md
+object `scala-cli-config` extends Module {
+  object native extends ScalaCliConfigNative
+}
+object `archive-cache` extends Cross[ArchiveCache](ScalaVersions.allButScala212) {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends ArchiveCacheNative
+}
 object `benchmark` extends ScalaModule with JmhModule {
   def scalaVersion: mill.api.Task.Simple[String] = ScalaVersions.scala213
   def moduleDeps = Seq(
@@ -151,13 +160,21 @@ object `benchmark` extends ScalaModule with JmhModule {
 
 object `cache-server` extends CacheServer
 
-object launcher extends Cross[Launcher](ScalaVersions.allButScala212)
-object env      extends Cross[Env](ScalaVersions.allButScala212)
+object launcher extends Cross[Launcher](ScalaVersions.allButScala212) {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends LauncherNative
+}
+object env extends Cross[Env](ScalaVersions.allButScala212) {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends EnvNative
+}
 
 object coursier extends Module {
-  object shared extends SharedScalaSources
-  object jvm    extends Cross[CoursierJvm](ScalaVersions.all)
-  object js     extends CoursierJs
+  object shared       extends SharedScalaSources
+  object `jvm-native` extends SharedScalaSources
+  object jvm          extends Cross[CoursierJvm](ScalaVersions.all)
+  object js           extends CoursierJs
+  object native       extends CoursierNative
   // `coursier.proxy.SetupProxy`, pure Java: part of coursier.jvm, and also copied under another
   // package in bootstrap-launcher, see its `proxySources`
   def proxySetupSources = Task.Sources(os.sub / "jvm/src/main/java/coursier/proxy")
@@ -370,6 +387,7 @@ object interop extends Module {
 }
 
 object exec extends Exec {
+  object native extends ExecNative
   object test extends JavaTests with CsScalaTests with JvmCiTests {
     def scalaVersion = ScalaVersions.scala213
     // The tests that need these don't run on Windows, so don't build the native image there
@@ -413,15 +431,27 @@ object `execve-test` extends CoursierJavaModule with coursierbuild.Launchers.CsJ
   }
 }
 
-object jvm     extends Cross[Jvm](ScalaVersions.allButScala212)
-object install extends Install
+object jvm extends Cross[Jvm](ScalaVersions.allButScala212) {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends JvmNative
+}
+object install extends Install {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends InstallNative
+}
 
-object docker extends Cross[Docker](Seq(ScalaVersions.scala3))
+object docker extends Cross[Docker](Seq(ScalaVersions.scala3)) {
+  object `jvm-native` extends SharedScalaSources
+  object native       extends DockerNative
+}
 
 object cli extends Cli {
   object `jvm-native` extends SharedScalaSources
   object native       extends CliNative
   object test extends SbtTests with CsTests with CsResourcesTests with JvmCiTests {
+    def sources = Task {
+      super.sources() ++ cli.`jvm-native`.testSources()
+    }
     def testDataDir             = tests.shared.testDataDir
     def testHandmadeMetadataDir = tests.handmadeMetadata
     def testMetadataDir         = tests.metadata
@@ -443,20 +473,23 @@ object `cli-tests` extends CliTests
 object web extends Web
 
 object `test-cache` extends Module {
-  object jvm extends Cross[TestCacheJvm](ScalaVersions.all)
-  object js  extends TestCacheJs
+  object `jvm-native` extends SharedScalaSources
+  object jvm          extends Cross[TestCacheJvm](ScalaVersions.all)
+  object js           extends TestCacheJs
+  object native       extends TestCacheNative
 }
 
 // Shims the shared test sources need to compile on Scala 3 as well as Scala 2:
 //   - `coursier.tests.AssertCompat.assert`, a non-vararg utest `assert` that dotty-cps-async can
 //     transform inside `async` blocks (see the Scala 3 source for details);
-//   - on Scala.js only, `scala.async.Async`, which the test sources import: the JVM cross values
+//   - on Scala.js and Scala Native only, `scala.async.Async`, which the test sources import: the JVM cross values
 //     get that from io.github.dotty-cps-async::shim-scala-async (see `Deps.asyncMvnDeps`), which
-//     upstream doesn't publish for Scala.js.
+//     upstream doesn't publish for Scala.js nor Scala Native.
 object `test-compat` extends Module {
   object shared extends SharedScalaSources
   object jvm    extends Cross[TestCompatJvm](ScalaVersions.all)
   object js     extends TestCompatJs
+  object native extends TestCompatNative
 }
 
 trait TestCompat extends CsModule {
@@ -471,6 +504,11 @@ trait TestCompatJvm extends TestCompat with CsCrossJvmModule with LatestScala3Mo
   }
 }
 trait TestCompatJs extends TestCompat with CsScalaJsModule with LatestScala3Module {
+  def sources = Task(super.sources() ++ `test-compat`.shared.sourcesScala3())
+  def mvnDeps = super.mvnDeps() ++ Seq(Deps.dottyCpsAsync)
+}
+
+trait TestCompatNative extends TestCompat with CsScalaNativeModule with LatestScala3Module {
   def sources = Task(super.sources() ++ `test-compat`.shared.sourcesScala3())
   def mvnDeps = super.mvnDeps() ++ Seq(Deps.dottyCpsAsync)
 }
@@ -505,7 +543,8 @@ trait CoreJvm extends Core with CoreJvmBase with Shading with DataClassModule
     val epochSources =
       if (scalaVersion().startsWith("3.")) core.shared.sourcesScala3()
       else core.shared.sourcesScala2()
-    super.sources() ++ core.shared.sources() ++ versionSources ++ epochSources
+    super.sources() ++ core.shared.sources() ++ core.`jvm-native`.sources() ++ versionSources ++
+      epochSources
   }
   def moduleDeps = super.moduleDeps ++ Seq(
     util.jvm()
@@ -517,7 +556,7 @@ trait CoreJvm extends Core with CoreJvmBase with Shading with DataClassModule
   def commitHash = `build-util`.commitHash
   object test extends CrossSbtTests with CsTests with CrossJvmCiTests {
     def sources = Task {
-      super.sources() ++ core.shared.testSources()
+      super.sources() ++ core.shared.testSources() ++ core.`jvm-native`.testSources()
     }
     def mvnDeps = super.mvnDeps() ++ Seq(
       Deps.jol
@@ -548,6 +587,47 @@ trait CoreJs extends Core with CsScalaJsModule with Scala3DataClassModule {
     }
     def jsEnvConfig = Task {
       JsTests.jsEnvConfig(super.jsEnvConfig(), forkEnv())
+    }
+  }
+}
+
+// Published as snapshots only until the Native public API is settled
+trait CoreNative extends Core with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def sources = Task {
+    super.sources() ++ core.shared.sources() ++ core.shared.sourcesScala213() ++
+      core.shared.sourcesScala3() ++ core.`jvm-native`.sources()
+  }
+  def moduleDeps = super.moduleDeps ++ Seq(
+    util.native
+  )
+  def commitHash = `build-util`.commitHash
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ core.shared.testSources() ++ core.`jvm-native`.testSources()
+    }
+  }
+}
+
+// Published as snapshots only, as cache.native depends on it
+trait ScalaCliConfigNative extends CsModule with CsScalaNativeModule with CoursierPublishModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-scala-cli-config"
+  def moduleDeps = super.moduleDeps ++ Seq(
+    util.native
+  )
+  def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.jsoniterCore(scalaVersion())
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
     }
   }
 }
@@ -621,11 +701,16 @@ trait CacheNative extends Cache with CsScalaNativeModule with NativeDataClassMod
       cache.`jvm-native`.sources() ++ cache.`jvm-native`.sourcesScala3()
   }
   def moduleDeps = Seq(
-    util.native
+    util.native,
+    `scala-cli-config`.native
   )
   def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.jsoniterCore(scalaVersion()),
     Deps.scalaJavaTime,
     Deps.scalaJavaLocales
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
   )
   object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
     def mvnDeps = Task {
@@ -650,6 +735,19 @@ trait CacheJs extends Cache with CsScalaJsModule with Scala3DataClassModule {
 }
 
 trait ArchiveCache extends ArchiveCacheBase with DataClassModule {
+  def sources = Task {
+    super.sources() ++ `archive-cache`.`jvm-native`.sources()
+  }
+  // private classes, moved to the coursier.cache.internal package
+  def mimaBinaryIssueFilters = super.mimaBinaryIssueFilters() ++
+    Seq(
+      "CheckSymbolicLinks",
+      "ExtractionLimits",
+      "LimitExtraction",
+      "LimitZipSymbolicLinks",
+      "MaskPermissions",
+      "SymbolicLinkChecker"
+    ).map(name => ProblemFilter.exclude[MissingClassProblem](s"coursier.cache.UnArchiver$$$name"))
   def moduleDeps = Seq(
     cache.jvm(),
     exec // to read the umask
@@ -663,6 +761,9 @@ trait ArchiveCache extends ArchiveCacheBase with DataClassModule {
     Deps.zstdJni
   )
   object test extends CrossSbtTests with CsTests with CrossJvmCiTests with LatestScala3Module {
+    def sources = Task {
+      super.sources() ++ `archive-cache`.`jvm-native`.testSources()
+    }
     // cache-server is only built for Scala 3, so its tests (RemoteArchiveCacheTests) only run there
     private def withCacheServer = crossValue.startsWith("3.")
     def allSourceFiles = Task {
@@ -695,9 +796,35 @@ trait ArchiveCache extends ArchiveCacheBase with DataClassModule {
   }
 }
 
+trait ArchiveCacheNative extends CsModule with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-archive-cache"
+  def sources = Task {
+    super.sources() ++ `archive-cache`.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    cache.native,
+    exec.native // to read the umask
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+      Deps.jsoniterMacros(scalaVersion())
+    )
+    def sources = Task {
+      super.sources() ++ `archive-cache`.`jvm-native`.testSources()
+    }
+  }
+}
+
 trait Launcher extends LauncherBase with DataClassModule {
   // paths brings in jni-utils, which Preamble uses to ask Windows for the OEM code page
   def moduleDeps = super.moduleDeps ++ Seq(paths)
+  def sources = Task {
+    super.sources() ++ build.launcher.`jvm-native`.sources()
+  }
   def mvnDeps = super.mvnDeps() ++ Seq(
     Deps.collectionCompat,
     Deps.jarjarAbrams,
@@ -710,7 +837,51 @@ trait Launcher extends LauncherBase with DataClassModule {
   def noProguardBootstrap         = `bootstrap-launcher`.assembly()
   def noProguardResourceBootstrap = `bootstrap-launcher`.resourceAssembly()
 
-  object test extends CrossSbtTests with CsTests with CrossJvmCiTests
+  object test extends CrossSbtTests with CsTests with CrossJvmCiTests {
+    def sources = Task {
+      super.sources() ++ build.launcher.`jvm-native`.testSources()
+    }
+  }
+}
+
+/** Generates the same launchers as the JVM module, that can't shade classes though
+  *
+  * The bootstrap JARs are in its resources: applications need to enable `nativeEmbedResources`.
+  */
+trait LauncherNative extends CsModule with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-launcher"
+  def sources = Task {
+    super.sources() ++ build.launcher.`jvm-native`.sources()
+  }
+  def generatedSources =
+    super.generatedSources() ++ Seq(build.launcher(ScalaVersions.scala3).constantsFile())
+  def resources = Task {
+    // Scala Native doesn't embed .jar files, so these need another extension,
+    // see PlatformLauncher.resource
+    val dir = Task.dest / "resources"
+    for {
+      ref  <- build.launcher(ScalaVersions.scala3).resources() if os.exists(ref.path)
+      file <- os.walk(ref.path) if os.isFile(file)
+    } {
+      val relPath = file.relativeTo(ref.path).asSubPath
+      val name    = if (relPath.ext == "jar") relPath.last + ".bin" else relPath.last
+      os.copy(file, dir / relPath / os.up / name, createFolders = true)
+    }
+    super.resources() :+ PathRef(dir)
+  }
+  def moduleDeps = Seq(
+    cache.native // for coursier.paths and digests
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ build.launcher.`jvm-native`.testSources()
+    }
+    def nativeEmbedResources = true
+  }
 }
 
 trait Env extends CrossSbtModule with CsModule
@@ -719,14 +890,36 @@ trait Env extends CrossSbtModule with CsModule
     super.mimaPreviousVersions().filter(_ != "2.0.16")
   }
   def artifactName = "coursier-env"
+  def sources = Task {
+    super.sources() ++ env.`jvm-native`.sources()
+  }
   def mvnDeps = super.mvnDeps() ++ Seq(
     Deps.collectionCompat,
     Deps.jniUtils
   )
   object test extends CrossSbtTests with CsTests with CrossJvmCiTests {
+    def sources = Task {
+      super.sources() ++ env.`jvm-native`.testSources()
+    }
     def mvnDeps = super.mvnDeps() ++ Seq(
       Deps.jimfs
     )
+  }
+}
+
+trait EnvNative extends CsModule with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-env"
+  def sources = Task {
+    super.sources() ++ env.`jvm-native`.sources()
+  }
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ env.`jvm-native`.testSources()
+    }
   }
 }
 
@@ -740,7 +933,8 @@ trait CoursierJvm extends CoursierJvmBase with DataClassModule
     val versionSources =
       if (scalaVersion().startsWith("3.")) coursier.shared.sourcesScala3()
       else coursier.shared.sourcesScala2()
-    super.sources() ++ coursier.shared.sources() ++ versionSources
+    super.sources() ++ coursier.shared.sources() ++ coursier.`jvm-native`.sources() ++
+      versionSources
   }
   def moduleDeps = Seq(
     core.jvm(),
@@ -753,7 +947,7 @@ trait CoursierJvm extends CoursierJvmBase with DataClassModule
     def testHandmadeMetadataDir = tests.handmadeMetadata
     def testMetadataDir         = tests.metadata
     def sources = Task {
-      super.sources() ++ coursier.shared.testSources()
+      super.sources() ++ coursier.shared.testSources() ++ coursier.`jvm-native`.testSources()
     }
     def moduleDeps = super.moduleDeps ++ Seq(
       `test-cache`.jvm(),
@@ -812,6 +1006,35 @@ trait CoursierJs extends Coursier with CsScalaJsModule with Scala3DataClassModul
     )
     def jsEnvConfig = Task {
       JsTests.jsEnvConfig(super.jsEnvConfig(), forkEnv())
+    }
+  }
+}
+
+// Published as snapshots only until the Native public API is settled
+trait CoursierNative extends Coursier with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def sources = Task {
+    super.sources() ++ coursier.shared.sources() ++ coursier.shared.sourcesScala3() ++
+      coursier.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    core.native,
+    cache.native
+  )
+  object test extends SbtTests with ScalaNativeTests with CsResourcesTests with LatestScala3Module
+      with CoursierTests with CsScalaNativeTests {
+    def testDataDir             = tests.shared.testDataDir
+    def testHandmadeMetadataDir = tests.handmadeMetadata
+    def testMetadataDir         = tests.metadata
+    def sources = Task {
+      super.sources() ++ coursier.shared.testSources() ++ coursier.`jvm-native`.testSources()
+    }
+    def moduleDeps = super.moduleDeps ++ Seq(
+      `test-cache`.native,
+      `test-compat`.native
+    )
+    def mvnDeps = Task {
+      super[CoursierTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
     }
   }
 }
@@ -998,6 +1221,9 @@ trait Install extends CsModule
     super.mimaPreviousVersions().filter(_ != "2.0.16")
   }
   def artifactName = "coursier-install"
+  def sources = Task {
+    super.sources() ++ install.`jvm-native`.sources()
+  }
   // former argonaut codecs, replaced by jsoniter-scala ones
   def mimaBinaryIssueFilters = super.mimaBinaryIssueFilters() ++ Seq(
     ProblemFilter.exclude[DirectMissingMethodProblem]("coursier.install.RawAppDescriptor.encoder"),
@@ -1047,6 +1273,9 @@ trait Install extends CsModule
     Deps.jsoniterCore(scalaVersion())
   )
   object test extends SbtTests with CsScalaTests with CsResourcesTests with JvmCiTests {
+    def sources = Task {
+      super.sources() ++ install.`jvm-native`.testSources()
+    }
     def testDataDir             = tests.shared.testDataDir
     def testHandmadeMetadataDir = tests.handmadeMetadata
     def testMetadataDir         = tests.metadata
@@ -1069,6 +1298,46 @@ trait Install extends CsModule
   }
 }
 
+trait InstallNative extends CsModule with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-install"
+  def sources = Task {
+    super.sources() ++ install.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    coursier.native,
+    `archive-cache`.native,
+    env.native,
+    jvm.native,
+    build.launcher.native
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
+  )
+  def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.catsCore,
+    Deps.jsoniterCore(scalaVersion())
+  )
+  object test extends SbtTests with ScalaNativeTests with CsResourcesTests with CsTests
+      with CsScalaNativeTests {
+    def testDataDir             = tests.shared.testDataDir
+    def testHandmadeMetadataDir = tests.handmadeMetadata
+    def testMetadataDir         = tests.metadata
+    def moduleDeps = super.moduleDeps ++ Seq(
+      `test-cache`.native
+    )
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps() ++ Seq(
+        Deps.pprint
+      )
+    }
+    def sources = Task {
+      super.sources() ++ install.`jvm-native`.testSources()
+    }
+    def nativeEmbedResources = true
+  }
+}
+
 trait Jvm extends CrossSbtModule with CsModule
     with CoursierPublishModule with CsMima with DataClassModule {
   def mockCache = Task.Source(os.sub / "src/test/resources/mock-cache")
@@ -1076,6 +1345,9 @@ trait Jvm extends CrossSbtModule with CsModule
     super.mimaPreviousVersions().filter(_ != "2.0.16")
   }
   def artifactName = "coursier-jvm"
+  def sources = Task {
+    super.sources() ++ jvm.`jvm-native`.sources()
+  }
   // Deprecated and unused duplicates of the coursier.exec.graalvm ones. They could only ever
   // work from within a native image, and their annotations reference GraalVM classes that
   // users don't have on their class path, which makes the Scala 3 compiler crash when it
@@ -1107,6 +1379,9 @@ trait Jvm extends CrossSbtModule with CsModule
   )
   object test extends CrossSbtTests with CsTests with CsResourcesTests with CrossJvmCiTests
       with LatestScala3Module {
+    def sources = Task {
+      super.sources() ++ jvm.`jvm-native`.testSources()
+    }
     def testDataDir             = tests.shared.testDataDir
     def testHandmadeMetadataDir = tests.handmadeMetadata
     def testMetadataDir         = tests.metadata
@@ -1126,6 +1401,44 @@ trait Jvm extends CrossSbtModule with CsModule
       "COURSIER_JVM_TESTS_MOCK_CACHE" -> mockCache().path.toString
     )
   }
+}
+
+trait JvmNative extends CsModule with CsScalaNativeModule with NativeDataClassModule
+    with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-jvm"
+  def sources = Task {
+    super.sources() ++ jvm.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    coursier.native,
+    `archive-cache`.native,
+    env.native
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
+  )
+  def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.jsoniterCore(scalaVersion())
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ jvm.`jvm-native`.testSources()
+    }
+    def mockCache = Task.Source {
+      BuildCtx.workspaceRoot / "modules/jvm/src/test/resources/mock-cache"
+    }
+    def forkEnv = super.forkEnv() ++ Seq(
+      "COURSIER_JVM_TESTS_MOCK_CACHE" -> mockCache().path.toString
+    )
+  }
+}
+
+/** The API of `exec` that coursier uses, calling the C library directly */
+trait ExecNative extends CsModule with CsScalaNativeModule with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-exec"
 }
 
 trait Exec extends JavaModule with CoursierPublishModule with CsMima {
@@ -1165,6 +1478,9 @@ trait Exec extends JavaModule with CoursierPublishModule with CsMima {
 trait Docker extends CrossSbtModule with CsModule with CoursierPublishModule with CsMima {
   def jvmRelease   = scala3LatestJvmRelease
   def artifactName = "coursier-docker"
+  def sources = Task {
+    super.sources() ++ docker.`jvm-native`.sources()
+  }
   def moduleDeps = super.moduleDeps ++ Seq(
     cache.jvm(ScalaVersions.scala3),
     `archive-cache`(ScalaVersions.scala3),
@@ -1196,6 +1512,43 @@ trait Docker extends CrossSbtModule with CsModule with CoursierPublishModule wit
     def moduleDeps = super.moduleDeps ++ Seq(
       cache.jvm(ScalaVersions.scala3).test
     )
+    def sources = Task {
+      super.sources() ++ docker.`jvm-native`.testSources()
+    }
+  }
+}
+
+/** Pulls images, and runs and builds containers on Linux
+  *
+  * Containers run in VMs on other systems, that need JVM-only libraries.
+  */
+trait DockerNative extends CsModule with CsScalaNativeModule with SnapshotOnlyPublishModule {
+  def artifactName = "coursier-docker"
+  def sources = Task {
+    super.sources() ++ docker.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    cache.native,
+    `archive-cache`.native,
+    exec.native
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
+  )
+  def mvnDeps = super.mvnDeps() ++ Seq(
+    Deps.jsoniterCore(scalaVersion()),
+    Deps.osLib
+  )
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def moduleDeps = super.moduleDeps ++ Seq(
+      cache.native.test
+    )
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ docker.`jvm-native`.testSources()
+    }
   }
 }
 
@@ -1396,11 +1749,11 @@ trait Cli extends CsModule
   }
 }
 
-/** The Scala Native launcher, holding the `get` command and nothing else.
+/** The Scala Native launcher, that only has some of the commands for now.
   *
-  * Everything it needs has to be reachable from `cache` alone - `core` and `coursier` are not
-  * cross-compiled to Native, so no command that resolves is available here, and `archive-cache` is
-  * JVM-only, so `get` goes through `FileCache` only.
+  * Everything it needs has to be reachable from `coursier` and the Native subset of `install`:
+  * `jvm`, `archive-cache`, etc. aren't cross-compiled to Native, so no command that needs these is
+  * available here.
   *
   * Built with [[ScalaVersions.scala3Native]] like the other Scala Native modules, while the JVM
   * CLI, that it shares `modules/cli/jvm-native` with, uses [[ScalaVersions.scala3Cli]].
@@ -1410,13 +1763,33 @@ trait CliNative extends CsModule with CsScalaNativeModule {
     super.sources() ++ cli.`jvm-native`.sources()
   }
   def moduleDeps = Seq(
-    cache.native
+    `archive-cache`.native,
+    coursier.native,
+    docker.native,
+    exec.native,
+    install.native,
+    jvm.native,
+    build.launcher.native
+  )
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.jsoniterMacros(scalaVersion())
   )
   def mvnDeps = super.mvnDeps() ++ Seq(
     Deps.caseApp,
-    Deps.catsCore
+    Deps.catsCore,
+    Deps.pprint
   )
   def mainClass = Some("coursier.cli.Coursier")
+  // for the bootstrap JARs of the launcher module
+  def nativeEmbedResources = true
+  object test extends SbtTests with ScalaNativeTests with CsTests with CsScalaNativeTests {
+    def mvnDeps = Task {
+      super[CsTests].mvnDeps() ++ super[ScalaNativeTests].mvnDeps()
+    }
+    def sources = Task {
+      super.sources() ++ cli.`jvm-native`.testSources()
+    }
+  }
 }
 
 // not published: only hosts the tests of the CLI launchers
@@ -1616,6 +1989,32 @@ trait CliTests extends CsModule { self =>
   object `native-container-tests` extends NativeTests {
     def cliLauncher = cli.containerImage
   }
+
+  /** Runs the suites of the commands that the Scala Native launcher has */
+  object `scala-native-tests` extends NativeTests {
+    def cliLauncher = cli.native.nativeLink
+    def forkArgs = Task {
+      super.forkArgs() ++ Seq("-Dcoursier-test-is-scala-native=true")
+    }
+    private def enabled =
+      Set(
+        "PackAboutTests.scala",
+        "PackBootstrapTests.scala",
+        "PackCacheServerTests.scala",
+        "PackConfigTests.scala",
+        "PackDockerTests.scala",
+        "PackFetchTests.scala",
+        "PackGetTests.scala",
+        "PackInstallTests.scala",
+        "PackLaunchTests.scala",
+        "PackLauncherOptions.scala",
+        "PackResolveTests.scala",
+        "PackSetupTests.scala"
+      )
+    def allSourceFiles = Task {
+      super.allSourceFiles().filter(f => enabled(f.path.last))
+    }
+  }
 }
 
 trait Web extends CsScalaJsModule {
@@ -1655,6 +2054,9 @@ object `redirecting-server` extends CsModule {
 
 trait TestCacheJvm extends Cross.Module[String] with CsCrossJvmModule {
   def scalaVersion = crossValue
+  def sources = Task {
+    super.sources() ++ `test-cache`.`jvm-native`.sources()
+  }
   def moduleDeps = Seq(
     cache.jvm()
   )
@@ -1676,6 +2078,15 @@ trait TestCacheJvm extends Cross.Module[String] with CsCrossJvmModule {
 trait TestCacheJs extends CsModule with CsScalaJsModule {
   def moduleDeps = Seq(
     cache.js
+  )
+}
+
+trait TestCacheNative extends CsModule with CsScalaNativeModule {
+  def sources = Task {
+    super.sources() ++ `test-cache`.`jvm-native`.sources()
+  }
+  def moduleDeps = Seq(
+    cache.native
   )
 }
 

@@ -304,7 +304,7 @@ jobs:
         OS: ["ubuntu-latest", "macos-15", "windows-latest"]
     env:
       NATIVE_TESTS: "__:CsScalaNativeTests.testForked"
-      NATIVE_CLI: "cli.native.nativeLink"
+      NATIVE_CLI: "{cli.native.nativeLink,cli-tests.scala-native-tests.testForked}"
       # Windows binaries are linked with llvm-mingw (see CsScalaNativeToolchain in mill-build)
       LLVM_MINGW: "20261215"
       LLVM_MINGW_SHA256: "3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797"
@@ -343,6 +343,18 @@ jobs:
         7z x -y -bso0 -bsp0 "-o$(cygpath -w "$tmp")" "$(cygpath -w "$tmp/$name.zip")"
         echo "COURSIER_MINGW_TOOLCHAIN=$(cygpath -w "$tmp/$name")" >> "$GITHUB_ENV"
         echo "COURSIER_MINGW_PREFIX=C:\\msys64\\ucrt64" >> "$GITHUB_ENV"
+    # XML is parsed with libxml2 (macOS ships it), archives are read with libarchive (the one of
+    # macOS has no headers nor zstd support)
+    - run: sudo apt-get install -y libxml2-dev libarchive-dev
+      if: runner.os == 'Linux'
+    - name: Install libarchive
+      if: runner.os == 'macOS'
+      run: |
+        brew install libarchive
+        echo "LIBRARY_PATH=$(brew --prefix libarchive)/lib" >> "$GITHUB_ENV"
+    - name: Install libxml2 and libarchive
+      if: runner.os == 'Windows'
+      run: C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-{libxml2,libarchive}"
     # On pull requests, only the tasks affected by the changes run, see the script
     - name: Snapshot test inputs at the base commit
       run: .github/scripts/selective-tests.sh prepare "$NATIVE_TESTS" "$NATIVE_CLI"

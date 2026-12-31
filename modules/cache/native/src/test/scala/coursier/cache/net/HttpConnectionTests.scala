@@ -1,8 +1,14 @@
 package coursier.cache.net
 
 import java.io.{BufferedReader, IOException, InputStreamReader}
-import java.net.{InetAddress, MalformedURLException, ServerSocket, SocketTimeoutException}
-import java.nio.charset.StandardCharsets.US_ASCII
+import java.net.{
+  InetAddress,
+  MalformedURLException,
+  ProtocolException,
+  ServerSocket,
+  SocketTimeoutException
+}
+import java.nio.charset.StandardCharsets.{US_ASCII, UTF_8}
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -128,6 +134,24 @@ object HttpConnectionTests extends TestSuite {
     }
 
     test("URL and HttpConnection") {
+      test("user info of file URLs with unencoded paths") {
+        assert(URL("file:/tmp/my repo").getUserInfo == null)
+        assert(URL("https://user:pass@example.com/a").getUserInfo == "user:pass")
+      }
+
+      test("IPv6 hosts get brackets") {
+        val expected = URL("http://[::1]:8080/repo")
+        assert(new URL("http", "::1", 8080, "/repo") == expected)
+        assert(new URL("http", "[::1]", 8080, "/repo") == expected)
+        assert(new URL("http", "example.com", -1, "/repo") == URL("http://example.com/repo"))
+      }
+
+      test("no authority without a host") {
+        // like java.net.URL
+        assert(new URL("file", null, -1, "/tmp/foo").toString == "file:/tmp/foo")
+        assert(new URL("file", "", -1, "/tmp/foo").toString == "file:/tmp/foo")
+      }
+
       test("URL.apply validates http/https URI syntax eagerly") {
         assertThrows[MalformedURLException] {
           URL("http://[broken")
@@ -135,6 +159,44 @@ object HttpConnectionTests extends TestSuite {
         assertThrows[MalformedURLException] {
           URL("https://example.com/a b")
         }
+      }
+
+      test("sends request bodies") {
+        def post(baseUrl: String, body: String): String = {
+          val conn = URL(s"$baseUrl/post").openConnection().asInstanceOf[HttpURLConnection]
+          try {
+            conn.setRequestMethod("POST")
+            conn.setDoOutput(true)
+            conn.setRequestProperty("Content-Type", "text/plain")
+            conn.getOutputStream.write(body.getBytes(UTF_8))
+            conn.getOutputStream.close()
+            assert(conn.getResponseCode == 200)
+            new String(FileUtil.readFully(conn.getInputStream), UTF_8)
+          }
+          finally conn.disconnect()
+        }
+
+        // libcurl asks for a "100 Continue" by default before sending bodies larger than 1 MB
+        val bodies = Seq("", "héllo", "0123456789" * 200000)
+        val log    = new RequestLog
+        RawHttpServer.withRunningServer(log, keepAlive = true) { entry =>
+          RawHttpServer.ok(entry.body)
+        } { server =>
+          for (body <- bodies) {
+            val sameBody = post(server.baseUrl, body) == body
+            assert(sameBody)
+          }
+        }
+        assert(log.methods == bodies.map(_ => "POST"))
+        assert(log.entries.forall(_.header("Content-Type").contains("text/plain")))
+        val contentLengths = log.entries.map(_.header("Content-Length"))
+        assert(contentLengths == bodies.map(b => Some(b.getBytes(UTF_8).length.toString)))
+        assert(log.entries.forall(_.header("Expect").isEmpty))
+      }
+
+      test("getOutputStream needs setDoOutput(true)") {
+        val conn = URL("http://localhost/post").openConnection().asInstanceOf[HttpURLConnection]
+        assertThrows[ProtocolException](conn.getOutputStream)
       }
 
       test("skips 1xx interim responses before the final response") {
@@ -290,7 +352,7 @@ object HttpConnectionTests extends TestSuite {
                 case e: IOException => e
               }
               finally conn.disconnect()
-            assert(ex.getMessage.contains("407"))
+            assert(ex.getMessage.contains("407 Proxy Authentication Required"))
           }
           finally {
             server.close()

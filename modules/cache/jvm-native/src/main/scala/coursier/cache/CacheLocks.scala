@@ -2,7 +2,14 @@ package coursier.cache
 
 import java.io.{File, IOException}
 import java.nio.channels.{FileChannel, FileLock, OverlappingFileLockException}
-import java.nio.file.{AccessDeniedException, Files, LinkOption, Path, StandardOpenOption}
+import java.nio.file.{
+  AccessDeniedException,
+  FileSystemException,
+  Files,
+  LinkOption,
+  Path,
+  StandardOpenOption
+}
 import java.util.concurrent.{Callable, ConcurrentHashMap}
 
 import coursier.cache.internal.Retry
@@ -105,7 +112,8 @@ object CacheLocks {
               channel = null
               try Files.deleteIfExists(lockFile)
               catch {
-                case _: AccessDeniedException if Properties.isWin =>
+                // access denied, or file in use by another process
+                case _: FileSystemException if Properties.isWin =>
               }
             }
         }

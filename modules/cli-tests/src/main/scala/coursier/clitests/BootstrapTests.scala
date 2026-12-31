@@ -697,7 +697,7 @@ abstract class BootstrapTests extends TestSuite with LauncherOptions {
     test("assembly relocation") {
       TestUtil.withTempDir { tmpDir0 =>
         val tmpDir = os.Path(tmpDir0)
-        os.proc(
+        val res = os.proc(
           launcher,
           "bootstrap",
           "--assembly",
@@ -709,23 +709,31 @@ abstract class BootstrapTests extends TestSuite with LauncherOptions {
           "-M",
           "shaded.coursier.echo.Echo",
           extraOptions
-        ).call(cwd = tmpDir)
+        ).call(cwd = tmpDir, check = false, mergeErrIntoOut = true)
 
-        // the classes of the relocated package were moved, and nothing remains under the
-        // original package
-        val zf = new ZipFile((tmpDir / "echo-relocated.jar").toIO)
-        val names =
-          try zf.entries().asScala.map(_.getName).toSet
-          finally zf.close()
-        assert(names.contains("shaded/coursier/echo/Echo.class"))
-        assert(!names.exists(_.startsWith("coursier/echo/")))
+        if (isScalaNative) {
+          assert(res.exitCode == 1)
+          assert(res.out.text().trim() == "--relocate is not supported by this launcher")
+        }
+        else {
+          assert(res.exitCode == 0)
 
-        // the relocated assembly still runs (its Main-Class points at the relocated class)
-        val output = os.proc("java", "-jar", "echo-relocated.jar", "foo")
-          .call(cwd = tmpDir)
-          .out.text()
-        val expectedOutput = "foo" + System.lineSeparator()
-        assert(output == expectedOutput)
+          // the classes of the relocated package were moved, and nothing remains under the
+          // original package
+          val zf = new ZipFile((tmpDir / "echo-relocated.jar").toIO)
+          val names =
+            try zf.entries().asScala.map(_.getName).toSet
+            finally zf.close()
+          assert(names.contains("shaded/coursier/echo/Echo.class"))
+          assert(!names.exists(_.startsWith("coursier/echo/")))
+
+          // the relocated assembly still runs (its Main-Class points at the relocated class)
+          val output = os.proc("java", "-jar", "echo-relocated.jar", "foo")
+            .call(cwd = tmpDir)
+            .out.text()
+          val expectedOutput = "foo" + System.lineSeparator()
+          assert(output == expectedOutput)
+        }
       }
     }
 
@@ -1070,7 +1078,10 @@ abstract class BootstrapTests extends TestSuite with LauncherOptions {
     }
 
     test("config file authenticated proxy") {
-      if (hasDocker) configFileAuthenticatedProxyTest()
+      if (isScalaNative)
+        // the launcher needs shared libraries, like libxml2, that the image of the test lacks
+        "Docker test disabled (Scala Native launcher)"
+      else if (hasDocker) configFileAuthenticatedProxyTest()
       else "Docker test disabled"
     }
 

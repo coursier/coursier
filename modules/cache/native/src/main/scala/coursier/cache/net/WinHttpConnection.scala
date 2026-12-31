@@ -7,6 +7,7 @@ import java.util.Base64
 import java.util.concurrent.{ScheduledExecutorService, ScheduledFuture, TimeUnit}
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
+import scala.scalanative.libc.string
 import scala.scalanative.unsafe._
 import scala.scalanative.unsigned._
 import scala.scalanative.windows.ErrorHandlingApi
@@ -236,29 +237,30 @@ private[net] final class WinHttpConnection(
             connectPhase = true
           )
 
-        // Zero means no timeout on the JVM, and leaves WinHTTP's defaults here
-        if (connectTimeout > 0 || readTimeout > 0) {
-          val c = if (connectTimeout > 0) connectTimeout else 60000
-          val r = if (readTimeout > 0) readTimeout else 30000
-          if (winhttp.WinHttpSetTimeouts(request, c, c, r, r) == 0)
-            throw WinHttpConnection.error(s"Cannot set timeouts of $url", connectPhase = true)
-          // the receive timeout above only applies to body reads, waiting for the response
-          // headers has its own timeout (90 seconds by default)
-          val receiveResponseTimeout = stackalloc[CUnsignedInt]()
-          !receiveResponseTimeout = r.toUInt
-          if (
-            winhttp.WinHttpSetOption(
-              request,
-              WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT.toUInt,
-              receiveResponseTimeout.asInstanceOf[Ptr[Byte]],
-              sizeof[CUnsignedInt].toUInt
-            ) == 0
+        // Without a connect timeout, WinHTTP's default (60 seconds) applies. Without a read timeout,
+        // we wait as long as it takes, like the JVM does: cache servers, that we don't set a read
+        // timeout for, only respond once they're done downloading things.
+        val c = if (connectTimeout > 0) connectTimeout else 60000
+        val r = if (readTimeout > 0) readTimeout else -1
+        if (winhttp.WinHttpSetTimeouts(request, c, c, r, r) == 0)
+          throw WinHttpConnection.error(s"Cannot set timeouts of $url", connectPhase = true)
+        // the receive timeout above only applies to body reads, waiting for the response
+        // headers has its own timeout (90 seconds by default), for which -1 isn't documented as
+        // meaning infinite
+        val receiveResponseTimeout = stackalloc[CUnsignedInt]()
+        !receiveResponseTimeout = (if (readTimeout > 0) readTimeout else Int.MaxValue).toUInt
+        if (
+          winhttp.WinHttpSetOption(
+            request,
+            WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT.toUInt,
+            receiveResponseTimeout.asInstanceOf[Ptr[Byte]],
+            sizeof[CUnsignedInt].toUInt
+          ) == 0
+        )
+          throw WinHttpConnection.error(
+            s"Cannot set the response timeout of $url",
+            connectPhase = true
           )
-            throw WinHttpConnection.error(
-              s"Cannot set the response timeout of $url",
-              connectPhase = true
-            )
-        }
         if (WinHttpConnection.debug)
           WinHttpConnection.log(
             s"$method $url: connectTimeout=$connectTimeout readTimeout=$readTimeout, " +
@@ -311,12 +313,8 @@ private[net] final class WinHttpConnection(
       }
 
       val (code, message, headers) = response
-      if (code == 407 && proxyOpt.nonEmpty && isHttps) {
-        val proxy = proxyOpt.get
-        throw new IOException(
-          s"Proxy ${proxy.host}:${proxy.port} refused CONNECT to ${uri.getHost}:$port: HTTP $code"
-        )
-      }
+      if (code == 407 && proxyOpt.nonEmpty && isHttps)
+        throw HttpConnection.proxyRefused(proxyOpt.get, uri.getHost, port, code)
 
       val body = new WinHttpBodyStream(request, connectHandle, url)
       request = null
@@ -358,7 +356,9 @@ private[net] final class WinHttpConnection(
     * the start of the request rather than from the connection, with the connect timeout added to
     * it.
     */
-  private def send(request: winhttp.HINTERNET): (Int, String, Map[String, String]) = {
+  private def send(
+    request: winhttp.HINTERNET
+  ): (Int, String, Map[String, String]) = Zone.acquire { implicit z =>
     val start     = System.nanoTime()
     def elapsed() = s"${(System.nanoTime() - start) / 1000000L} ms"
 
@@ -374,7 +374,27 @@ private[net] final class WinHttpConnection(
       if (!watchdogOpt.forall(_.finish()))
         throw new WinHttpConnection.RequestTimedOut(s"Read timed out after ${elapsed()} ($url)")
 
-    if (winhttp.WinHttpSendRequest(request, null, 0.toUInt, null, 0.toUInt, 0.toUInt, null) == 0) {
+    // WinHTTP reads the body from that buffer until the response is received
+    val body = requestBody.getOrElse(Array.emptyByteArray)
+    val bodyPtr =
+      if (body.isEmpty) null
+      else {
+        val ptr = alloc[Byte](body.length)
+        string.memcpy(ptr, body.at(0), body.length.toCSize)
+        ptr
+      }
+
+    if (
+      winhttp.WinHttpSendRequest(
+        request,
+        null,
+        0.toUInt,
+        bodyPtr,
+        body.length.toUInt,
+        body.length.toUInt,
+        null
+      ) == 0
+    ) {
       val e = WinHttpConnection.error(s"Cannot send request to $url", connectPhase = true)
       stopWatchdog()
       throw e
@@ -592,8 +612,9 @@ private[net] object WinHttpConnection {
       case ERROR_WINHTTP_CANNOT_CONNECT    => new ConnectException(msg)
       case ERROR_WINHTTP_CONNECTION_ERROR | ERROR_WINHTTP_INVALID_SERVER_RESPONSE =>
         new SocketException(msg)
-      case c if tlsErrors.contains(c) => new SSLException(msg)
-      case _                          => new IOException(msg)
+      case c if tlsErrors.contains(c) =>
+        if (bodyPhase) new SSLException(msg) else new SSLHandshakeException(msg)
+      case _ => new IOException(msg)
     }
   }
 }

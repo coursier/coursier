@@ -26,7 +26,8 @@ Prefer minimal, local, reversible changes and follow existing patterns.
   - `./mill __.compile`
 - Compile Scala.js modules (CI pattern):
   - `./mill -j1 __.js.__.compile`
-- Link the Scala Native CLI launcher (`cs get` only, needs clang, and libcurl on Linux):
+- Link the Scala Native CLI launcher (only has the commands listed in its `Coursier.scala`, needs
+  clang, and the libraries listed below for the Scala Native tests):
   - `./mill cli.native.nativeLink`
 - Publish all modules locally (heavy):
   - `./mill -i __.publishLocal`
@@ -79,14 +80,23 @@ Prefer minimal, local, reversible changes and follow existing patterns.
   - (needs clang, plus libcurl and OpenSSL headers on Linux — `libcurl4-openssl-dev libssl-dev` —
     and `HttpsSmokeTests` requires network access to Maven Central; not to be confused with
     `nativeTests`, which runs the GraalVM native-image CLI tests)
+  - XML is parsed with libxml2: `libxml2-dev` on Linux, shipped with macOS, and MSYS2's
+    `mingw-w64-ucrt-x86_64-{libxml2,libiconv}` in `COURSIER_MINGW_PREFIX` for Windows
+  - Archives are read with libarchive: `libarchive-dev` on Linux, `brew install libarchive` and
+    `LIBRARY_PATH="$(brew --prefix libarchive)/lib"` on macOS, and MSYS2's
+    `mingw-w64-ucrt-x86_64-libarchive` with its dependencies in `COURSIER_MINGW_PREFIX` for Windows
   - HTTP goes through libcurl on Linux and macOS and WinHTTP on Windows, digests through OpenSSL's
     libcrypto, CommonCrypto and BCrypt respectively (all picked at link time, `LinktimeInfo`)
+- Run the launcher tests against the Scala Native CLI launcher (suites have to be enabled in
+  `scala-native-tests` in `build.mill`, as the commands they use land there):
+  - `./mill -i cli-tests.scala-native-tests.testForked`
 - Link and run the Scala Native modules for Windows from Linux (the CI runs them on Windows):
   - `COURSIER_MINGW_TOOLCHAIN=<llvm-mingw dir>` makes them target `x86_64-w64-windows-gnu` with an
     [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) toolchain, `COURSIER_MINGW_PREFIX=<dir>`
     adds the `include`/`lib` of zlib (the `ucrt64` dir of MSYS2's `mingw-w64-ucrt-x86_64-zlib`)
   - `COURSIER_NATIVE_TEST_RUNNER=<wine wrapper>` runs the test binaries through Wine; Wine's
-    WinHTTP differs from Windows' in places, the tests check `TestUtil.underWine` there
+    WinHTTP differs from Windows' in places, the tests check `TestUtil.underWine` there. The
+    `InstallTests` run needs a Windows JRE in `WINEPATH`, and its `sbt.bat` never ends in Wine's `cmd`
   - these are Mill task inputs: switching them relinks everything
 - Run docker-focused tests:
   - `./mill -i 'docker[_].test.testForked'`
@@ -199,6 +209,7 @@ Notes:
 - Follow existing `Cross` + shared-source composition patterns.
 - Keep Scala-version logic centralized (typically `mill-build/src/.../Deps.scala`).
 - Avoid hardcoding duplicated version values across files.
+- C sources of Scala Native modules go under `src/main/c` (see `CsScalaNativeModule#cSources`).
 - Keep CI and local command docs aligned when adding top-level tasks.
 
 ## Agent workflow

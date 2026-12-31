@@ -271,5 +271,35 @@ object FileCacheLockTests extends TestSuite {
         }
       }
     }
+
+    // On Windows, files opened via java.io can't be deleted until they're closed. That must not make
+    // operations that succeeded fail when they release their lock.
+    test("lock file in use when releasing the lock") {
+
+      def check(lockFile: os.Path)(withLock: (=> String) => String): Unit = {
+        var out: FileOutputStream = null
+        try {
+          val res = withLock {
+            out = new FileOutputStream(lockFile.toIO)
+            "ok"
+          }
+          assert(res == "ok")
+        }
+        finally if (out != null) out.close()
+      }
+
+      test("structure lock") {
+        withTmpDir { dir =>
+          check(dir / ".structure.lock")(f => CacheLocks.withStructureLock(dir.toIO)(f))
+        }
+      }
+
+      test("file lock") {
+        withTmpDir { dir =>
+          val file = dir / "foo.jar"
+          check(dir / "foo.jar.lock")(f => CacheLocks.withLockOr(dir.toIO, file.toIO)(f, None))
+        }
+      }
+    }
   }
 }

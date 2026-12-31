@@ -86,7 +86,7 @@ object TlsTests extends TestSuite {
           caFileOpt = None
         )
         try
-          assertThrows[SSLException] {
+          assertThrows[SSLHandshakeException] {
             conn.getResponseCode
           }
         finally conn.disconnect()
@@ -102,7 +102,7 @@ object TlsTests extends TestSuite {
             caFileOpt = Some(server.certFile)
           )
           try
-            assertThrows[SSLException] {
+            assertThrows[SSLHandshakeException] {
               conn.getResponseCode
             }
           finally conn.disconnect()
@@ -116,10 +116,12 @@ object TlsTests extends TestSuite {
           proxyOpt = None,
           caFileOpt = Some(server.certFile)
         )
-        try
-          assertThrows[SSLException] {
+        try {
+          val ex = assertThrows[SSLException] {
             FileUtil.readFully(conn.getInputStream)
           }
+          assert(!ex.isInstanceOf[SSLHandshakeException])
+        }
         finally conn.disconnect()
       }
     }

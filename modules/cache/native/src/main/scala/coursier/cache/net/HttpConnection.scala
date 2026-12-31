@@ -1,6 +1,7 @@
 package coursier.cache.net
 
-import java.io.{IOException, InputStream}
+import java.io.{ByteArrayOutputStream, IOException, InputStream, OutputStream}
+import java.net.ProtocolException
 import java.util.Locale
 
 import scala.collection.mutable
@@ -22,16 +23,20 @@ import scala.scalanative.meta.LinktimeInfo
   *   - `getInputStream` throws on a >= 400 response, and `getErrorStream` returns the body instead.
   *     The exception message is the one the JVM uses, which `Downloader.retryableHttpResponseCode`
   *     parses;
-  *   - bodies are handed over as they are on the wire: no `Content-Encoding` decoding.
+  *   - bodies are handed over as they are on the wire: no `Content-Encoding` decoding;
+  *   - request bodies are buffered in memory, and sent along with the request once its response is
+  *     asked for.
   */
 abstract class HttpConnection private[net] (url: URL) extends HttpsURLConnection {
 
-  protected var method                  = "GET"
-  protected val requestProperties       = new mutable.LinkedHashMap[String, (String, String)]
-  protected var connectTimeout          = 0
-  protected var readTimeout             = 0
-  private var connected                 = false
-  private var connectFailure: Throwable = null
+  protected var method                      = "GET"
+  protected val requestProperties           = new mutable.LinkedHashMap[String, (String, String)]
+  protected var connectTimeout              = 0
+  protected var readTimeout                 = 0
+  private var doOutput                      = false
+  private var output: ByteArrayOutputStream = null
+  private var connected                     = false
+  private var connectFailure: Throwable     = null
   private var response: HttpConnection.Response = null
 
   /** Sends the request, and waits for the status line and headers of the final response. */
@@ -66,6 +71,31 @@ abstract class HttpConnection private[net] (url: URL) extends HttpsURLConnection
       throw new UnsupportedOperationException(
         "Following redirections is not supported on Scala Native"
       )
+
+  def setDoOutput(doOutput0: Boolean): Unit = {
+    if (connected)
+      throw new IllegalStateException("Already connected")
+    doOutput = doOutput0
+  }
+
+  def getOutputStream: OutputStream = {
+    if (!doOutput)
+      throw new ProtocolException(
+        "cannot write to a URLConnection if doOutput=false - call setDoOutput(true)"
+      )
+    if (connected)
+      throw new ProtocolException("Cannot write output after reading input.")
+    // same as HttpURLConnection
+    if (method == "GET")
+      method = "POST"
+    if (output == null)
+      output = new ByteArrayOutputStream
+    output
+  }
+
+  /** The body to send along with the request, if any (it can be empty) */
+  protected def requestBody: Option[Array[Byte]] =
+    Option(output).map(_.toByteArray)
 
   def connect(): Unit =
     if (connectFailure != null)
@@ -150,6 +180,17 @@ private[coursier] object HttpConnection {
       new WinHttpConnection(url, proxyOpt, caFileOpt)
     else
       new CurlConnection(url, proxyOpt, caFileOpt)
+
+  /** The error for a proxy that didn't let us connect to `host`
+    *
+    * Has the same "407 Proxy Authentication Required" as the errors of the JVM.
+    */
+  private[net] def proxyRefused(proxy: Proxy, host: String, port: Int, code: Int): IOException = {
+    val status = if (code == 407) s"$code Proxy Authentication Required" else code.toString
+    new IOException(
+      s"Proxy ${proxy.host}:${proxy.port} refused CONNECT to $host:$port: HTTP $status"
+    )
+  }
 
   /** Parses a status line, like `HTTP/1.1 200 OK`, into the status code and message
     *

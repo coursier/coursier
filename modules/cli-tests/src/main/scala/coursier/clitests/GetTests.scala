@@ -13,6 +13,7 @@ abstract class GetTests extends TestSuite {
 
   def launcher: String
   def isNative: Boolean
+  def isScalaNative: Boolean
   def isNativeStatic: Boolean
 
   private def isCI = System.getenv("CI") != null
@@ -84,9 +85,10 @@ abstract class GetTests extends TestSuite {
     }
 
     test("distrusted eMudhra certificates") {
-      // JVM launchers use the trust store of the JVM they run on, that we don't control here
-      if (isNative) distrustedEmudhraCertificatesTest()
-      else "Only checked for native launchers"
+      // JVM launchers use the trust store of the JVM they run on, and the Scala Native one the
+      // trust store of the system, that we don't control here
+      if (isNative && !isScalaNative) distrustedEmudhraCertificatesTest()
+      else "Only checked for GraalVM native launchers"
     }
     def distrustedEmudhraCertificatesTest(): Unit =
       TestUtil.withTempDir { tmpDir =>

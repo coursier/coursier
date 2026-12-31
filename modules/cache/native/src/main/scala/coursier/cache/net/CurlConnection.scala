@@ -33,6 +33,7 @@ private[net] final class CurlConnection(
       url = url,
       method = method,
       headers = HttpConnection.requestHeaders(requestProperties),
+      bodyOpt = requestBody,
       proxyOpt = proxyOpt,
       proxyAuthorizationOpt = requestProperties.get("proxy-authorization").map(_._2),
       caFileOpt = caFileOpt,
@@ -53,6 +54,7 @@ private[net] final class CurlRequest(
   val url: URL,
   val method: String,
   val headers: Seq[(String, String)],
+  val bodyOpt: Option[Array[Byte]],
   val proxyOpt: Option[Proxy],
   val proxyAuthorizationOpt: Option[String],
   val caFileOpt: Option[String],
@@ -436,6 +438,18 @@ private[net] object CurlEngine {
         case other  => setPtr(easy, CURLOPT_CUSTOMREQUEST, toCString(other))
       }
 
+      for (body <- req.bodyOpt) {
+        // The size has to be set first, libcurl copying that many bytes from the second option.
+        // It is a curl_off_t, 64-bit like long on LP64 platforms.
+        val ptr = alloc[Byte](math.max(body.length, 1))
+        if (body.length > 0)
+          string.memcpy(ptr, body.at(0), body.length.toCSize)
+        setLong(easy, CURLOPT_POSTFIELDSIZE_LARGE, body.length.toLong)
+        setPtr(easy, CURLOPT_COPYPOSTFIELDS, ptr)
+        // Don't wait for a "100 Continue" before sending large bodies, HttpURLConnection doesn't
+        req.headerList = curl.curl_slist_append(req.headerList, c"Expect:")
+      }
+
       for (caFile <- req.caFileOpt)
         setPtr(easy, CURLOPT_CAINFO, toCString(caFile))
 
@@ -553,9 +567,7 @@ private[net] object CurlEngine {
             val p = req.url.parsedUri.getPort
             if (p > 0) p else if (req.url.getProtocol == "https") 443 else 80
           }
-          new IOException(
-            s"Proxy ${proxy.host}:${proxy.port} refused CONNECT to $host:$port: HTTP $connectCode"
-          )
+          HttpConnection.proxyRefused(proxy, host, port, connectCode)
         case None =>
           new IOException(s"$detail (HTTP $connectCode)")
       }
@@ -572,7 +584,9 @@ private[net] object CurlEngine {
           // Downloader.isConnectFailure
           if (connected(req)) new SocketTimeoutException("Read timed out")
           else new SocketTimeoutException("connect timed out")
-        case r if sslErrors.contains(r) =>
+        case r if sslHandshakeErrors.contains(r) =>
+          new SSLHandshakeException(s"TLS error with ${req.url.rawUrl}: $detail")
+        case CURLE_SSL_SHUTDOWN_FAILED =>
           new SSLException(s"TLS error with ${req.url.rawUrl}: $detail")
         case CURLE_RECV_ERROR | CURLE_SEND_ERROR =>
           if (detail.contains("SSL") || detail.contains("TLS"))

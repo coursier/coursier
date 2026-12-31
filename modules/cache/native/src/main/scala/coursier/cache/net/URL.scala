@@ -12,6 +12,19 @@ final class URL private (
   private val parsedUriOpt: Option[URI]
 ) {
 
+  private def this(parsed: (String, String, Option[URI])) =
+    this(parsed._1, parsed._2, parsed._3)
+
+  def this(spec: String) =
+    this(URL.parse(spec))
+
+  /** Same as the `java.net.URL` constructor: a negative `port` stands for no port, `file` is the
+    * path along with the query, if any, IPv6 addresses can be passed without brackets, and there's
+    * no `//` if `host` is null or empty
+    */
+  def this(protocol: String, host: String, port: Int, file: String) =
+    this(s"$protocol:${URL.authorityPrefix(host, port)}$file")
+
   private[net] lazy val parsedUri: URI =
     parsedUriOpt.getOrElse {
       try new URI(rawUrl)
@@ -24,6 +37,17 @@ final class URL private (
   def getHost: String = parsedUri.getHost
   def getPort: Int    = parsedUri.getPort
   def getPath: String = parsedUri.getPath
+
+  /** User info, as is in the URL - that is, not decoded, like `java.net.URL` does */
+  def getUserInfo: String =
+    if (getProtocol == "file")
+      // the path of those may not be encoded, see URL.parse
+      try new URI(rawUrl).getRawUserInfo
+      catch {
+        case _: java.net.URISyntaxException => null
+      }
+    else parsedUri.getRawUserInfo
+
   def getFile: String = {
     val q = parsedUri.getRawQuery
     val p = Option(parsedUri.getRawPath).getOrElse("")
@@ -41,6 +65,10 @@ final class URL private (
         throw new MalformedURLException(s"unknown protocol: $other")
     }
 
+  def toURI: URI = new URI(rawUrl)
+
+  def toExternalForm: String = rawUrl
+
   override def toString: String = rawUrl
   override def hashCode: Int    = rawUrl.hashCode
   override def equals(other: Any): Boolean = other match {
@@ -53,7 +81,17 @@ object URL {
 
   private val supported = Set("http", "https", "file")
 
-  def apply(s: String): URL = {
+  def apply(s: String): URL =
+    new URL(s)
+
+  private def authorityPrefix(host: String, port: Int): String =
+    if (host == null || host.isEmpty) ""
+    else {
+      val host0 = if (host.contains(":") && !host.startsWith("[")) s"[$host]" else host
+      s"//$host0${if (port < 0) "" else s":$port"}"
+    }
+
+  private def parse(s: String): (String, String, Option[URI]) = {
     val idx = s.indexOf(':')
     if (idx <= 0)
       throw new MalformedURLException(s"no protocol: $s")
@@ -70,7 +108,7 @@ object URL {
           case e: java.net.URISyntaxException =>
             throw new MalformedURLException(s"Malformed URL $s (${e.getMessage})")
         }
-    new URL(protocol, s, parsedUriOpt)
+    (protocol, s, parsedUriOpt)
   }
 
 }

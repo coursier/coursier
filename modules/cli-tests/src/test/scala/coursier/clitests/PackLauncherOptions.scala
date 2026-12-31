@@ -23,4 +23,5 @@ trait PackLauncherOptions extends LauncherOptions {
         System.err.println(s"Warning: unrecognized coursier-test-launcher-accepts-J value '$other'")
         true
     }
+  override lazy val isScalaNative = LauncherTestUtil.isScalaNative
 }

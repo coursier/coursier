@@ -16,8 +16,13 @@ final class RequestLog extends PlatformRequestLog {
 
   private val buf = new ConcurrentLinkedQueue[Entry]
 
-  def record(method: String, path: String, headers: Map[String, String]): Unit = {
-    buf.add(Entry(method, path, headers))
+  def record(
+    method: String,
+    path: String,
+    headers: Map[String, String],
+    body: String = ""
+  ): Unit = {
+    buf.add(Entry(method, path, headers, body))
     ()
   }
 
@@ -37,7 +42,13 @@ final class RequestLog extends PlatformRequestLog {
 
 object RequestLog extends PlatformRequestLogCompanion {
 
-  final case class Entry(method: String, path: String, headers: Map[String, String]) {
+  final case class Entry(
+    method: String,
+    path: String,
+    headers: Map[String, String],
+    /** Request body, decoded as UTF-8 - only recorded by [[RawHttpServer]] */
+    body: String = ""
+  ) {
     def header(name: String): Option[String] =
       headers.collectFirst {
         case (k, v) if k.equalsIgnoreCase(name) => v

@@ -15,10 +15,24 @@ import mill._, mill.api.BuildCtx, mill.scalanativelib._
   * point at a directory with it in `include` and `lib`, like the `ucrt64` directory of MSYS2's
   * `mingw-w64-ucrt-x86_64-zlib` package, or at an MSYS2 UCRT64 installation.
   *
+  * `core.native` needs libxml2, and libiconv along with it, that `COURSIER_MINGW_PREFIX` needs to
+  * have too (`mingw-w64-ucrt-x86_64-{libxml2,libiconv}`).
+  *
+  * `cache.native` needs libarchive, and the libraries it relies on
+  * (`mingw-w64-ucrt-x86_64-libarchive` and its dependencies).
+  *
   * The CI builds the Windows binaries that way, on Windows. Locally, the binaries linked from Linux
   * can be run under Wine, see [[CsScalaNativeTests]].
   */
 trait CsScalaNativeToolchain extends ScalaNativeModule {
+
+  // Mill puts external dependencies first in class paths. We want the classes of our own modules to be
+  // picked over those of external dependencies, so that util.native can override one of
+  // jsoniter-scala, see ByteArrayAccess.scala there.
+  def runClasspath = Task {
+    val (fromModules, external) = super.runClasspath().partition(ref => os.isDir(ref.path))
+    fromModules ++ external
+  }
 
   def mingwToolchain: T[Option[String]] = Task.Input {
     Task.env.get("COURSIER_MINGW_TOOLCHAIN").filter(_.nonEmpty)
@@ -67,7 +81,12 @@ trait CsScalaNativeToolchain extends ScalaNativeModule {
     if (mingwToolchain().nonEmpty)
       super.nativeLinkingOptions() ++ Seq("-static") ++
         mingwPrefixDir("lib")().map("-L" + _).toSeq ++
-        Seq("-lz")
+        Seq("-lz") ++
+        // what the static libxml2 needs
+        Seq("-liconv", "-lbcrypt") ++
+        // what the static libarchive needs
+        Seq("-lbz2", "-llzma", "-lb2", "-llz4", "-lzstd", "-lpcre2-posix", "-lpcre2-8") ++
+        Seq("-lxmllite", "-luuid", "-lgdi32", "-lcrypt32", "-lws2_32")
     else super.nativeLinkingOptions()
   }
 }

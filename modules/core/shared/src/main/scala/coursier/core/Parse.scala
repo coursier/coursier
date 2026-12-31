@@ -1,7 +1,5 @@
 package coursier.core
 
-import java.util.regex.Pattern.quote
-
 import coursier.core.compatibility._
 
 object Parse {
@@ -72,8 +70,16 @@ object Parse {
     } yield itv
   }
 
-  private val multiVersionIntervalSplit =
-    ("(?" + regexLookbehind + "[" + quote("])") + "]),(?=[" + quote("([") + "])").r
+  // Finds the last interval of a union, like "[3.0,4.0)" in "[1.0,2.0),[3.0,4.0)"
+  // (not using a regex, as the ones of Scala Native don't support look-arounds)
+  private def lastInterval(s: String): String = {
+    val separatorIdx = (s.length - 2).to(1, -1).find { idx =>
+      s.charAt(idx) == ',' &&
+      (s.charAt(idx - 1) == ']' || s.charAt(idx - 1) == ')') &&
+      (s.charAt(idx + 1) == '[' || s.charAt(idx + 1) == '(')
+    }
+    separatorIdx.fold(s)(idx => s.substring(idx + 1))
+  }
 
   @deprecated("Unused by coursier", "2.1.25")
   def multiVersionInterval(s: String): Option[VersionInterval] = {
@@ -84,7 +90,7 @@ object Parse {
     val closeCount = s.count(c => c == ']' || c == ')')
 
     if (openCount == closeCount && openCount >= 1)
-      versionInterval(multiVersionIntervalSplit.split(s).last)
+      versionInterval(lastInterval(s))
     else
       None
   }
@@ -100,8 +106,9 @@ object Parse {
   }
 
   val fallbackConfigRegex = {
-    val noPar = "([^" + quote("()") + "]*)"
-    "^" + noPar + quote("(") + noPar + quote(")") + "$"
+    // no quoting (\Q...\E) in the character class, Scala Native doesn't support it there
+    val noPar = "([^()]*)"
+    "^" + noPar + "\\(" + noPar + "\\)" + "$"
   }.r
 
   private val defaultCompileFallback: Option[(Configuration, Configuration)] =
