@@ -3,6 +3,7 @@ package coursier.cli.config
 import java.nio.file.{Files, Paths}
 import java.nio.file.attribute.PosixFilePermissions
 
+import caseapp.core.{Indexed, RemainingArgs}
 import utest._
 
 import scala.cli.config.{
@@ -128,6 +129,42 @@ object ConfigTests extends TestSuite {
         assert(message.linesIterator.toSeq.last == s"Config file: $path")
         Files.delete(path.getParent)
       }
+    }
+
+    test("several password values") {
+      val dir = Files.createTempDirectory("coursier-config-tests")
+      try {
+        val path    = dir.resolve("config.json")
+        val options = ConfigOptions(passwordValue = true, configFile = Some(path.toString))
+        val args = RemainingArgs(
+          Seq(Keys.proxyPassword.fullName, s"value:$password", "value:a").map(Indexed(_)),
+          Nil
+        )
+        val message = assertThrows[Config.ConfigError](Config.run0(options, args)).getMessage
+        assert(message.contains(Keys.proxyPassword.fullName))
+        assert(!message.contains(password))
+        assert(!Files.exists(path))
+      }
+      finally Files.deleteIfExists(dir)
+    }
+
+    test("secrets aren't in the errors about malformed values") {
+      def message(key: Key[?], values: String*): String =
+        withDb { db =>
+          val error = db.setFromString(key, values).swap.getOrElse(sys.error("Expected an error"))
+          Config.configError(error, Paths.get("config.json")).getMessage
+        }
+
+      val several = message(Keys.proxyPassword, s"value:$password", "value:a")
+      assert(several.startsWith("Malformed values for the 'httpProxy.password' entry, expected "))
+      val noPrefix = message(Keys.proxyPassword, s"$password\n for the 'interactive' entry")
+      assert(noPrefix.startsWith("Malformed value for the 'httpProxy.password' entry. "))
+      for (key <- Seq[Key[?]](Keys.repositoryCredentials, Keys.publishCredentials)) {
+        val credentials = message(key, "repo.example.com", "value:alice", s"value:$password")
+        assert(credentials.startsWith(s"Malformed values for the '${key.fullName}' entry. Inline"))
+      }
+      // other values are kept
+      assert(message(Keys.interactive, "maybe").startsWith("Malformed value 'maybe' for the "))
     }
 
     test("malformed config file") {
