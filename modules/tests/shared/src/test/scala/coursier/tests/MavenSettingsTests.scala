@@ -84,6 +84,35 @@ object MavenSettingsTests extends TestSuite {
       assert(result == expected)
     }
 
+    test("substituteReferences") {
+      def substituted(username: String, values: (String, String)*): Option[String] =
+        MavenSettings(Nil, Seq(MavenSettings.Server("internal", Some(username), Some("1234"))))
+          .substituteReferences(values.toMap.get(_))
+          .servers
+          .head
+          .username
+
+      test("nested") {
+        val username = substituted("${a}", "a" -> "x-${b}", "b" -> "y")
+        assert(username == Some("x-y"))
+      }
+
+      test("cycle") {
+        val username = substituted("${a}", "a" -> "x-${b}", "b" -> "y-${a}")
+        assert(username == Some("x-y-${a}"))
+      }
+
+      test("surroundingWhitespace") {
+        val username = substituted("${a}", "a" -> " x\n")
+        assert(username == Some("x"))
+      }
+
+      test("emptyValue") {
+        val username = substituted("${a}", "a" -> "")
+        assert(username == None)
+      }
+    }
+
     test("emptySettings") {
       val result = MavenSettings.parse("<settings/>")
       assert(result == Right(MavenSettings()))

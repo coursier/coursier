@@ -200,6 +200,9 @@ object CoursierEnv {
 
   /** Reads the mirrors of a Maven settings file
     *
+    * `${name}` references are substituted with Java properties, then with environment variables,
+    * whose `env.` prefix is optional, like in Maven.
+    *
     * Returns an empty sequence if `settingsFile` doesn't exist, and throws if it cannot be parsed.
     */
   def mavenSettingsMirrors(settingsFile: Path): Seq[Mirror] =
@@ -209,11 +212,14 @@ object CoursierEnv {
         case Left(error) =>
           throw new Exception(s"Error parsing $settingsFile: $error")
         case Right(settings) =>
-          MavenSettingsMirror.fromSettings(settings)
+          MavenSettingsMirror.fromSettings(settings.substituteReferences(settingsReference))
       }
     }
     else
       Nil
+
+  private def settingsReference(name: String): Option[String] =
+    sys.props.get(name).orElse(Option(System.getenv(name.stripPrefix("env."))))
 
   /** Computes the default Maven settings mirrors from the passed env vars and Java properties
     *

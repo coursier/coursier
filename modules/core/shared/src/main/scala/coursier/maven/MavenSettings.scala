@@ -6,6 +6,8 @@ import coursier.util.Traverse.TraverseOps
 
 import dataclass.data
 
+import scala.util.matching.Regex
+
 /** The parts of a Maven `settings.xml` file coursier makes use of
   *
   * Sections that have no equivalent in coursier, like `profiles` or `pluginGroups`, are ignored.
@@ -18,9 +20,53 @@ import dataclass.data
   /** The `server` element whose `id` is `id`, if any */
   def server(id: String): Option[MavenSettings.Server] =
     servers.find(_.id == id)
+
+  /** Substitutes the `${…}` references in these settings, like Maven does
+    *
+    * References in the values of references are substituted too, and the results are trimmed. A
+    * user name or password that ends up empty is dropped, like the ones that are empty in the file.
+    *
+    * @param lookup
+    *   value of a reference, given what's between its braces, like `env.NEXUS_USER` or `user.home`
+    */
+  def substituteReferences(lookup: String => Option[String]): MavenSettings = {
+    def substitute0(input: String, parents: Set[String]): String =
+      MavenSettings.reference.replaceAllIn(
+        input,
+        m => {
+          val name = m.group(1)
+          val valueOpt =
+            if (parents(name)) None
+            else lookup(name).map(substitute0(_, parents + name))
+          Regex.quoteReplacement(valueOpt.getOrElse(m.matched))
+        }
+      )
+    def substitute(input: String): String =
+      substitute0(input, Set.empty).trim
+    MavenSettings(
+      mirrors.map { mirror =>
+        MavenSettings.Mirror(
+          substitute(mirror.id),
+          substitute(mirror.url),
+          substitute(mirror.mirrorOf),
+          substitute(mirror.mirrorOfLayouts),
+          mirror.blocked
+        )
+      },
+      servers.map { server =>
+        MavenSettings.Server(
+          substitute(server.id),
+          server.username.map(substitute).filter(_.nonEmpty),
+          server.password.map(substitute).filter(_.nonEmpty)
+        )
+      }
+    )
+  }
 }
 
 object MavenSettings {
+
+  private val reference = """\$\{([^}]+)\}""".r
 
   /** A `mirror` element of a Maven `settings.xml` file
     *
