@@ -32,9 +32,9 @@ A few details about these files:
   `~/Library/Preferences/Coursier` are read, in that order. Setting `COURSIER_CONFIG_DIR` (or
   `coursier.config-dir`) replaces that list with a single directory.
 - **Maven `settings.xml`**: coursier does **not** read `<repositories>`, `<profiles>`, or
-  standalone `<servers>` unrelated to a mirror. Values are read literally: passwords encrypted with
-  `settings-security.xml` are not decrypted, and property references like `${env.NEXUS_USER}` are
-  not substituted.
+  standalone `<servers>` unrelated to a mirror. References like `${env.NEXUS_USER}` are substituted
+  in mirrors and servers, but not in `<proxies>`. Passwords encrypted with `settings-security.xml`
+  are not decrypted.
 
 ## Environment variables and Java properties
 

@@ -92,9 +92,10 @@ their root URL:
 ```
 
 When a `server` element has the same `id` as a mirror, its `username` and `password` are passed to
-that mirror. Values are read as they appear in the file: passwords encrypted with
-`settings-security.xml` are not decrypted, and property references like `${env.NEXUS_USER}` are
-not substituted.
+that mirror. References to environment variables, like `${env.NEXUS_USER}`, and to Java properties,
+like `${user.home}`, are substituted in mirrors and servers. Like in Maven, the `env.` prefix is
+optional. References with no value are left as is, and a `server` whose `username` or `password`
+ends up empty is ignored. Passwords encrypted with `settings-security.xml` are not decrypted.
 
 Mirrors that are `blocked`, and mirrors whose `mirrorOfLayouts` leaves out the `default` layout,
 are ignored: coursier has no way to block a repository, and doesn't support the other Maven

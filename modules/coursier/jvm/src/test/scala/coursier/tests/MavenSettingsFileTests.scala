@@ -66,6 +66,53 @@ object MavenSettingsFileTests extends TestSuite {
       }
     }
 
+    test("substitutesReferences") {
+      withTmpDir { tmpDir =>
+        val (envName, envValue) = sys.env
+          .find { case (name, value) =>
+            value.nonEmpty && value == value.trim && !value.contains("$") &&
+            !sys.props.contains(name)
+          }
+          .get
+        val propName = "coursier.tests.maven-settings-password"
+        val settingsFile = writeSettings(
+          tmpDir,
+          s"""<settings>
+             |  <servers>
+             |    <server>
+             |      <id>internal</id>
+             |      <username>$${env.$envName}</username>
+             |      <password>$${$envName}-$${$propName}</password>
+             |    </server>
+             |  </servers>
+             |  <mirrors>
+             |    <mirror>
+             |      <id>internal</id>
+             |      <url>https://nexus.example.com/$${coursier.tests.not-set}</url>
+             |      <mirrorOf>*</mirrorOf>
+             |    </mirror>
+             |  </mirrors>
+             |</settings>
+             |""".stripMargin
+        )
+
+        val expected = Seq(
+          MavenSettingsMirror(
+            "*",
+            "https://nexus.example.com/${coursier.tests.not-set}",
+            Some(Authentication(envValue, envValue + "-a$1\\b"))
+          )
+        )
+
+        System.setProperty(propName, "a$1\\b")
+        val mirrors =
+          try CoursierEnv.mavenSettingsMirrors(settingsFile)
+          finally System.clearProperty(propName)
+
+        assert(mirrors == expected)
+      }
+    }
+
     test("missingFile") {
       withTmpDir { tmpDir =>
         val mirrors = CoursierEnv.mavenSettingsMirrors(tmpDir.resolve("settings.xml"))
